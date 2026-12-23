@@ -1,0 +1,8 @@
+{% extends 'netbox_import/base.html' %}
+{% load i18n %}
+
+{% block title %}{{ group.title }}{% endblock %}
+
+{% block content %}
+<div class="card"><div class="card-body pt-0" data-nbi-page>{% include 'netbox_import/inc/panel.html' %}</div></div>
+{% endblock %}

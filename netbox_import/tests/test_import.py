@@ -1,0 +1,260 @@
+"""One import from file to undo, and the rules that protect NetBox's data."""
+import io
+
+from django.contrib.contenttypes.models import ContentType
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import TestCase, override_settings
+from django.urls import reverse
+from openpyxl import Workbook, load_workbook
+
+from core.models import ObjectChange
+from dcim.models import Device, DeviceRole, DeviceType, Interface, Manufacturer, Site
+from ipam.models import IPAddress, Prefix
+from users.models import ObjectPermission, User
+
+from ..models import Import, SavedMatch
+
+HEADERS = ['Name', 'Site', 'Manufacturer', 'Model', 'Role', 'Status', 'IP', 'Notes']
+
+
+def excel(*rows):
+    book = Workbook()
+    for row in rows:
+        book.active.append(row)
+    buffer = io.BytesIO()
+    book.save(buffer)
+    return buffer.getvalue()
+
+
+class ImportTestCase(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.admin = User.objects.create_superuser('admin')
+        cls.site = Site.objects.create(name='Birch Hall', slug='birch-hall')
+        cls.other_site = Site.objects.create(name='Pine Yard', slug='pine-yard')
+        maker = Manufacturer.objects.create(name='Acme', slug='acme')
+        cls.device_type = DeviceType.objects.create(manufacturer=maker, model='Switch 24', slug='switch-24')
+        cls.role = DeviceRole.objects.create(name='Access', slug='access')
+        Prefix.objects.create(prefix='192.0.2.0/25')
+
+    def setUp(self):
+        self.client.force_login(self.admin)
+
+    def page(self, name, import_=None, **kwargs):
+        return reverse(f'plugins:netbox_import:{name}', kwargs={'pk': import_.pk, **kwargs} if import_ else kwargs)
+
+    def check(self, *rows, headers=HEADERS, name='list.xlsx', content=None, label='', **options):
+        """Go through steps 1 and 2 the way a browser does. Returns the import and the Check Rows page."""
+        file = SimpleUploadedFile(name, content or excel(headers, *rows))
+        shown = self.client.post(f'{self.page("import_new")}?type={label}', {'file': file}, follow=True).context
+        import_ = Import.objects.latest('pk')
+        columns = self.client.post(self.page('import_file', import_), {
+            'shown_sheet': shown['index'], 'sheet': shown['index'], 'type': shown['type'],
+            'header_row': shown['header_row'],
+        }, follow=True).context['rows']
+        page = self.client.post(self.page('import_columns', import_), {
+            **{f'column-{row["index"]}': row['field'] for row in columns}, 'remember': 'on', **options,
+        }, follow=True)
+        import_.refresh_from_db()
+        return import_, page
+
+    def fix(self, import_, action, key='', **data):
+        return self.client.post(
+            self.page('import_fix', import_), {'action': action, 'key': key, **data}, follow=True)
+
+    def import_rows(self, import_):
+        response = self.client.post(self.page('import_run', import_), follow=True)
+        import_.refresh_from_db()
+        return response
+
+    def device(self, name='sw-1', **kwargs):
+        return Device.objects.create(name=name, site=self.site, device_type=self.device_type, role=self.role, **kwargs)
+
+
+class FlowTest(ImportTestCase):
+    def test_check_import_and_undo(self):
+        rows = [
+            ['sw-1', 'Birch Hall', 'Acme', 'Switch 24', 'Access', 'active', '192.0.2.10', None],
+            ['sw-2', 'birch hal', 'Acme', 'Switch 24', 'Access', 'In use', '198.51.100.9', None],
+        ]
+        import_, page = self.check(*rows)
+        # A check saves nothing, not even in the change log.
+        self.assertFalse(Device.objects.exists())
+        self.assertFalse(ObjectChange.objects.exists())
+        self.assertEqual([row.state for row in import_.rows.all()], ['new', 'problem'])
+
+        # The good row goes in, the other one stays.
+        self.import_rows(import_)
+        device = Device.objects.get()
+        self.assertEqual(str(device.primary_ip4), '192.0.2.10/25')  # the mask of the prefix
+        self.assertEqual(import_.status, 'partial')
+
+        self.assertEqual(self.client.get(self.page('import_row', import_, number=3)).status_code, 200)
+        groups = self.client.get(self.page('import_check', import_)).context['groups']
+        self.assertEqual({group['suggestions'][0]['label'] for group in groups}, {'Birch Hall', 'Active'})
+        for group in groups:
+            self.fix(import_, 'suggestion:0', group['key'])
+        self.import_rows(import_)
+        self.assertEqual(str(Device.objects.get(name='sw-2').primary_ip4), '198.51.100.9/32')
+        self.assertEqual(import_.status, 'imported')
+
+        # The next file with these columns knows the answers.
+        self.assertEqual(len(SavedMatch.objects.get().values), 2)
+        self.assertEqual([row.state for row in self.check(*rows)[0].rows.all()], ['same', 'same'])
+
+        self.client.post(self.page('import_undo', import_))
+        self.assertFalse(Device.objects.exists() or Interface.objects.exists() or IPAddress.objects.exists())
+
+    def test_undo_keeps_later_work(self):
+        import_, _page = self.check(['sw-1', 'Birch Hall', 'Acme', 'Switch 24', 'Access', 'active', None, None])
+        self.import_rows(import_)
+        change = ObjectChange.objects.get()
+        change.pk, change.request_id, change.action = None, '00000000-0000-0000-0000-000000000001', 'update'
+        change.save()
+        Device.objects.update(serial='B-77')
+        self.client.post(self.page('import_undo', import_))
+        self.assertTrue(Device.objects.exists())
+
+    def test_existing_device(self):
+        device = self.device(comments='Old text', serial='A-1')
+        import_, _page = self.check(['SW-1', 'Birch Hall', 'Acme', 'Switch 24', 'Access', None, None, 'New text'])
+        self.assertEqual(import_.rows.get().state, 'change')
+        self.import_rows(import_)
+        device.refresh_from_db()
+        self.assertEqual((device.comments, device.serial, device.status), ('Old text\n\nNew text', 'A-1', 'active'))
+
+    def test_value_for_blank_rows_keeps_existing_values(self):
+        core = DeviceRole.objects.create(name='Core', slug='core')
+        self.device()
+        import_, page = self.check(*(
+            [name, 'Birch Hall', 'Acme', 'Switch 24', None, 'active', None, None] for name in ('sw-1', 'sw-2')))
+        key = page.context['groups'][0]['key']
+        self.fix(import_, 'default', key, **{f'value-{key}': core.name})
+        self.import_rows(import_)
+        self.assertEqual(
+            dict(Device.objects.values_list('name', 'role__name')), {'sw-1': 'Access', 'sw-2': 'Core'})
+
+    def test_new_device_type_is_saved_with_the_import(self):
+        import_, page = self.check(['hub-1', 'Birch Hall', 'Newco', 'Hub 9', 'Access', 'active', None, None])
+        group = page.context['groups'][0]
+        page = self.fix(import_, 'add', group['key'], **{
+            'data-manufacturer': 'Newco', 'data-model': 'Hub 9', 'data-u_height': '0'})
+        self.assertEqual(page.context['groups'], [])
+        self.assertFalse(DeviceType.objects.filter(model='Hub 9').exists())
+        self.import_rows(import_)
+        self.assertEqual(Device.objects.get().device_type.manufacturer.name, 'Newco')
+
+    def test_address_of_another_device_is_not_moved(self):
+        owner = self.device('owner')
+        interface = Interface.objects.create(device=owner, name='eth0', type='other')
+        address = IPAddress.objects.create(address='192.0.2.10/25', assigned_object=interface)
+        import_, page = self.check(
+            ['sw-1', 'Birch Hall', 'Acme', 'Switch 24', 'Access', 'active', '192.0.2.10', None])
+        self.assertEqual(page.context['groups'][0]['kind'], 'taken')
+        self.import_rows(import_)
+        address.refresh_from_db()
+        self.assertEqual(address.assigned_object, interface)
+
+
+class FileTest(ImportTestCase):
+    def test_finnish_csv(self):
+        text = ('Nimi;Toimipiste;Valmistaja;Malli;Rooli;Tila;Salasana\n'
+                'kytkin-1;Birch Hall;Acme;Switch 24;Access;Käytössä;hunter2\n')
+        import_, page = self.check(name='laitteet.csv', content=text.encode('cp1252'))
+        self.assertEqual(
+            import_.options['columns'], ['name', 'site', 'manufacturer', 'device_type', 'role', 'status', ''])
+        self.assertEqual(page.context['groups'][0]['suggestions'][0]['label'], 'Active')
+        self.assertNotIn('hunter2', str(import_.sheets) + str(import_.rows.get().values))
+
+    def test_downloads_have_no_formulas(self):
+        import_, _page = self.check(['=1+1', 'Nowhere', 'Acme', 'Switch 24', 'Access', 'active', None, None])
+        for url in (self.page('import_problems', import_), self.page('template') + '?type=dcim.device'):
+            sheet = load_workbook(io.BytesIO(self.client.get(url).content)).worksheets[0]
+            self.assertNotIn('f', {cell.data_type for row in sheet for cell in row})
+
+    def test_bad_input_is_no_server_error(self):
+        for name, content in (('a.xlsx', b'PK\x03\x04no'), ('a.json', b'{'), ('a.exe', b'\0\1'), ('a.csv', b'a;b\n')):
+            file = SimpleUploadedFile(name, content)
+            self.assertEqual(self.client.post(self.page('import_new'), {'file': file}, follow=True).status_code, 200)
+        import_, _page = self.check(['sw-1', 'Nowhere', 'Acme', 'Switch 24', 'Access', 'active', None, None])
+        for text in ('²', '-1', '9' * 30, 'x'):
+            page = self.client.get(self.page('import_check', import_), {'page': text, 'state': text, 'problem': text})
+            self.assertEqual(page.status_code, 200)
+            self.assertEqual(self.fix(import_, 'suggestion:' + text, text).status_code, 404)
+        self.assertEqual(self.fix(import_, 'undo', id='\0').status_code, 400)
+
+
+class ReplaceTest(ImportTestCase):
+    """NetBox's Import buttons lead here, so everything its own import page can do has to work here too."""
+
+    def test_import_page_opens_the_plugin(self):
+        page = self.client.get(reverse('dcim:device_bulk_import'), follow=True)
+        self.assertEqual(page.redirect_chain[0][0], self.page('import_new') + '?type=dcim.device')
+        self.assertContains(page, reverse('dcim:device_bulk_import') + '?netbox=1')
+        for url in (reverse('dcim:device_bulk_import') + '?netbox=1', reverse('users:user_bulk_import')):
+            self.assertEqual(self.client.get(url).status_code, 200)
+        with override_settings(PLUGINS_CONFIG={'netbox_import': {'replace_netbox_import': False}}):
+            self.assertEqual(self.client.get(reverse('dcim:device_bulk_import')).status_code, 200)
+        # Somebody who may not use the plugin keeps NetBox's page.
+        user = User.objects.create_user('no-plugin')
+        permission = ObjectPermission.objects.create(name='devices', actions=['add', 'view'])
+        permission.object_types.set([ContentType.objects.get_for_model(Device)])
+        permission.users.set([user])
+        self.client.force_login(user)
+        self.assertEqual(self.client.get(reverse('dcim:device_bulk_import')).status_code, 200)
+
+    def test_exported_ids(self):
+        device = self.device('old-name')
+        rows = [['ID', 'Name', 'Status'], [device.pk, 'old-name', 'planned']]
+        import_, _page = self.check(*rows[1:], headers=rows[0], label='dcim.device', match_by='serial')
+        self.assertEqual(import_.options['columns'][0], 'id')
+        self.import_rows(import_)
+        device.refresh_from_db()
+        self.assertEqual(device.status, 'planned')
+        # A list that numbers its own rows is something else.
+        import_, _page = self.check([device.pk, 'other', 'active'], headers=rows[0], label='dcim.device')
+        self.assertEqual(import_.options['columns'][0], '')
+
+    def test_device_type_file_with_interfaces(self):
+        text = ('manufacturer: Acme\nmodel: Switch 96\nslug: switch-96\nu_height: 2\ninterfaces:\n'
+                '  - {name: port1, type: 1000base-t}\n  - {name: port2, type: 1000base-t}\n')
+        url = self.page('import_new') + '?type=dcim.devicetype'
+        for state in ('new', 'same'):
+            shown = self.client.post(url, {'file': SimpleUploadedFile('a.yaml', text.encode())}, follow=True).context
+            import_ = Import.objects.latest('pk')
+            self.assertEqual(shown['type'], 'dcim.devicetype')
+            columns = self.client.post(self.page('import_file', import_), {
+                'shown_sheet': 0, 'sheet': 0, 'type': shown['type'], 'header_row': 1}, follow=True).context['rows']
+            self.client.post(self.page('import_columns', import_), {
+                f'column-{row["index"]}': row['field'] for row in columns})
+            self.assertEqual([row.state for row in import_.rows.all()], [state])
+            self.import_rows(import_)
+            self.assertEqual(DeviceType.objects.get(model='Switch 96').interfacetemplates.count(), 2)
+
+
+class PermissionTest(ImportTestCase):
+    def test_limited_user(self):
+        admin_import, _page = self.check(['sw-9', 'Birch Hall', 'Acme', 'Switch 24', 'Access', 'active', None, None])
+        user = User.objects.create_user('limited')
+        for model, actions, constraints in (
+            (Import, ['add', 'view'], {'user': '$user'}), (Device, ['add', 'view'], {'site__name': 'Birch Hall'}),
+            (Site, ['view'], None), (Manufacturer, ['view'], None), (DeviceType, ['view'], None),
+            (DeviceRole, ['view'], None),
+        ):
+            permission = ObjectPermission.objects.create(name=model.__name__, actions=actions, constraints=constraints)
+            permission.object_types.add(ContentType.objects.get_for_model(model))
+            permission.users.add(user)
+        self.client.force_login(user)
+
+        import_, page = self.check(
+            ['sw-1', 'Birch Hall', 'Acme', 'Switch 24', 'Access', 'active', None, None],
+            ['sw-2', 'Pine Yard', 'Acme', 'Switch 24', 'Access', 'active', None, None],
+            ['sw-3', 'Birch Hall', 'Acme', 'Switch 24', 'Access', 'active', '192.0.2.10', None],
+            ['sw-4', 'Nowhere', 'Acme', 'Switch 24', 'Access', 'active', None, None],
+        )
+        self.assertEqual([row.state for row in import_.rows.all()], ['new', 'problem', 'problem', 'problem'])
+        self.assertFalse(any(group['can_add'] for group in page.context['groups']))
+        self.import_rows(import_)
+        self.assertEqual([device.name for device in Device.objects.all()], ['sw-1'])
+        # Imports of others are out of reach.
+        self.assertEqual(self.client.get(self.page('import_check', admin_import)).status_code, 404)

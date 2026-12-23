@@ -1,0 +1,180 @@
+"""Step 3: the rows and their problems."""
+from django.core.paginator import Paginator
+from django.db.models import Count
+from django.http import Http404
+from django.shortcuts import redirect, render
+from django.utils.translation import gettext as _
+from django.utils.translation import ngettext
+from django.views.generic import View
+
+from .. import approvals, exports, inputs
+from ..choices import RowStateChoices
+from ..groups import describe
+from ..import_types import get_type
+from ..masks import FROM_PREFIX, SINGLE_HOST
+from ..runner import ONLY_NEW
+from .run import progress_context
+from .shared import StepMixin, check, steps, subtitle
+
+ROWS_PER_PAGE = 50
+#: Columns in the list of rows. More do not fit a normal screen.
+MAX_SHOWN = 8
+#: Problems shown at first. A file with more has usually one cause, such as a wrong column.
+MAX_GROUPS = 20
+#: Rows looked at to match the columns.
+
+
+class CheckView(StepMixin, View):
+    template_name = 'netbox_import/check.html'
+    needs_idle = False
+
+    def get(self, request, pk):
+        import_ = self.get_import(request, pk)
+        approvals.follow(import_)
+        if import_.is_busy:
+            return render(request, 'netbox_import/busy.html', progress_context(import_, request))
+        if 'columns' not in import_.options:
+            return redirect('plugins:netbox_import:import_columns', pk=pk)
+        if import_.checked_by_id != request.user.pk and not import_.error:
+            # The last check showed what another person may see. Look again with this user's permissions.
+            return check(import_, request)
+        return render(request, self.template_name, self.get_context(request, import_))
+
+    def get_context(self, request, import_):
+        import_type = get_type(import_.model._meta.label_lower)
+        counts = dict(import_.rows.values_list('state').annotate(count=Count('pk')).order_by())
+        result = import_.check_result
+        solved = {fix['key'] for fix in import_.fixes if fix['key']} if not import_.is_checked else set()
+        found = [group for group in result.get('groups', []) if group['key'] not in solved]
+        shown = found if request.GET.get('all') else found[:MAX_GROUPS]
+        groups = [describe(group, import_type, request.user) for group in shown]
+        for group in groups:
+            if group['can_set']:
+                info = import_type.fields[group['field']]
+                # Without a suggestion nothing is selected, so that nobody confirms a value by accident.
+                group['input'] = inputs.build(info, f'value-{group["key"]}', group.get('initial', ''), request.user,
+                                              extra=[('', _('Select a value'))])
+
+        state = request.GET.get('state', '')
+        key = request.GET.get('problem', '')
+        rows = import_.rows.all()
+        states = {
+            'new': [RowStateChoices.NEW], 'change': [RowStateChoices.CHANGE], 'same': [RowStateChoices.SAME],
+            'problem': [RowStateChoices.PROBLEM], 'skipped': [RowStateChoices.SKIPPED], 'done': RowStateChoices.DONE,
+        }
+        if state in states:
+            rows = rows.filter(state__in=states[state])
+        shown_group = next((describe(group, import_type, request.user) for group in found if group['key'] == key), None)
+        if shown_group:
+            rows = rows.filter(problems__contains=[{'key': key}])
+        page = Paginator(rows, ROWS_PER_PAGE).get_page(request.GET.get('page'))
+        names = {name for row in page for name in row.preview}
+        names |= {item['field'] for row in page for item in row.problems if item['field'] in import_type.fields}
+        names = import_type.column_order(names - {'comments', 'manufacturer', 'slug'})[:MAX_SHOWN]
+        labels = [(_('All'), '', sum(counts.values()), 'secondary')]
+        for label, name, color in (
+            (_('New'), 'new', 'secondary'), (_('Change'), 'change', 'secondary'), (_('No Change'), 'same', 'secondary'),
+            (_('Problems'), 'problem', 'red'), (_('Skipped'), 'skipped', 'secondary'),
+            (_('Imported'), 'done', 'secondary'),
+        ):
+            count = sum(counts.get(value, 0) for value in states[name])
+            if count or name in ('new', 'problem'):
+                labels.append((label, name, count, color if count else 'secondary'))
+        new, change = counts.get(RowStateChoices.NEW, 0), counts.get(RowStateChoices.CHANGE, 0)
+        return {
+            'import': import_, 'subtitle': subtitle(import_), 'steps': steps(import_, 3), 'type': import_type,
+            'groups': groups, 'group_count': len(found), 'fixes': list(reversed(import_.fixes)),
+            'notes': describe_notes(import_, import_type),
+            'mask_count': result.get('notes', {}).get(SINGLE_HOST, 0), 'mask_lengths': range(8, 33),
+            'tabs': labels, 'state': state, 'shown_group': shown_group, 'page': page,
+            'page_numbers': list(page.paginator.get_elided_page_range(page.number, on_each_side=2, on_ends=1)),
+            'columns': [(name, import_type.fields[name].label) for name in names],
+            'rows': [shown_row(row, names) for row in page],
+            'new': new, 'change': change, 'ready': new + change,
+            'left': counts.get(RowStateChoices.PROBLEM, 0) + counts.get(RowStateChoices.UNCHECKED, 0),
+            'summary': describe_plan(import_type, new, change),
+            'needs_approval': approvals.is_active(),
+        }
+
+
+def shown_row(row, names):
+    """A row for the page: its state and one cell for every column."""
+    bad = {item['field'] for item in row.problems}
+    remarks = {
+        FROM_PREFIX: _('Mask from prefix'), SINGLE_HOST: _('No matching prefix'),
+        'mask_set': _('Mask set manually'), 'exists': _('Exists in NetBox'),
+        ONLY_NEW: _('Applies to new objects only'),
+        approvals.LATER: _('Assigned after approval'),
+    }
+    cells = []
+    for name in names:
+        shown = row.preview.get(name, {})
+        cells.append({
+            'text': shown.get('text', ''), 'old': shown.get('old'), 'changed': 'old' in shown,
+            'remark': remarks.get(shown.get('note')), 'attention': shown.get('note') == SINGLE_HOST,
+            'bad': name in bad,
+        })
+    return {'row': row, 'cells': cells, 'can_edit': row.state not in RowStateChoices.DONE}
+
+
+def describe_plan(import_type, new, change):
+    parts = []
+    if new:
+        parts.append(_('add {count} {name}').format(
+            count=new, name=import_type.singular if new == 1 else import_type.plural))
+    if change:
+        parts.append(_('change {count} {name}').format(
+            count=change, name=import_type.singular if change == 1 else import_type.plural))
+    return _(' and ').join(parts)
+
+
+def describe_notes(import_, import_type):
+    """What the user should know, but does not have to fix: [(title, text)]."""
+    sheet = import_.options.get('sheet_notes', {})
+    result = import_.check_result
+    counts = result.get('notes', {})
+    found = []
+    if count := counts.get(FROM_PREFIX):
+        found.append((
+            ngettext('{count} address uses the mask of a prefix in NetBox',
+                     '{count} addresses use the mask of a prefix in NetBox', count).format(count=count),
+            ', '.join(result.get('mask_prefixes', {}))))
+    if count := counts.get('nameless'):
+        found.append((
+            ngettext('{count} row has no name', '{count} rows have no name', count).format(count=count),
+            _('The name is optional. Later imports match these rows by serial number, asset tag, MAC address or '
+              'IP address.')))
+    if count := counts.get('damaged'):
+        found.append((
+            ngettext('{count} row has a number that was shortened by Excel',
+                     '{count} rows have a number that was shortened by Excel', count).format(count=count),
+            _('For example, 1.23E+11. The missing digits are not in the file. Compare these rows with the '
+              'original data.')))
+    if names := sheet.get('secrets'):
+        found.append((
+            ngettext('The column {names} is not imported or saved', 'The columns {names} are not imported or saved',
+                     len(names)).format(names=', '.join(f'"{name}"' for name in names)),
+            _('The column name indicates passwords or keys.')))
+    if numbers := sheet.get('left_out'):
+        found.append((
+            ngettext('{count} row was left out', '{count} rows were left out', len(numbers)).format(count=len(numbers)),
+            _('Rows with totals or repeated column names: {numbers}.').format(
+                numbers=', '.join(map(str, numbers[:20])))))
+    if count := sheet.get('hidden'):
+        found.append((
+            ngettext('{count} hidden row is included', '{count} hidden rows are included', count).format(count=count),
+            _('These rows are hidden in the Excel file, for example by a filter.')))
+    if count := sheet.get('merged'):
+        found.append((
+            ngettext('{count} cell was filled from a merged cell', '{count} cells were filled from merged cells',
+                     count).format(count=count), ''))
+    return found
+
+
+class ProblemRowsView(StepMixin, View):
+    def get(self, request, pk):
+        import_ = self.get_import(request, pk)
+        if not import_.object_type_id:
+            raise Http404
+        rows = import_.rows.filter(state=RowStateChoices.PROBLEM)
+        return exports.problem_rows(import_, get_type(import_.model._meta.label_lower), rows, request.user)

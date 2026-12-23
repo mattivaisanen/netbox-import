@@ -1,0 +1,127 @@
+# Using the plugin
+
+Open **Import > New Import**, or select **Import** on a list in NetBox. An import
+has four steps. You can leave the page at any time and continue later from
+**Import > Imports**.
+
+## 1. Add File
+
+Add a file, or paste cells that you have copied from a spreadsheet. If NetBox has
+data sources, you can also select one of their files. The plugin suggests the
+object type, the sheet and the header row. Change them if they are not correct.
+
+You can also download an Excel template. It has a column for each NetBox field,
+with required fields first, and lists of allowed values.
+
+When the file is read:
+
+- Blank rows and rows with totals are left out.
+- The value of a merged cell is used in all of its rows. Hidden rows are
+  included.
+- Columns with passwords or keys are not imported or saved.
+- Numbers that Excel has shortened, such as `1.23E+11`, are reported because the
+  missing digits are not in the file.
+
+## 2. Match Columns
+
+Each column is shown with sample values and the NetBox field that it is matched
+to.
+
+| Label | Meaning |
+| --- | --- |
+| Matched | The column name identifies the field. |
+| Remembered | The match comes from a previous file with the same columns. |
+| Needs Review | The column name is ambiguous, or the match is based on the values only. |
+| Not Imported | The column is not used. |
+
+The other settings on the page:
+
+- **Values For All Rows** sets a value for a field that is not in the file.
+- **Existing Devices**, or the name of the type that you import, sets how
+  existing objects are matched, and whether they are updated or skipped.
+- **Management IP Address** sets the interface that the address is assigned to.
+  If the device type has a management interface, that interface is used.
+- **Names** creates a name from two columns when the file has no names.
+- **Comments** adds the new text to the existing comments, or replaces them. If
+  several columns are matched to Comments, each text starts with the column name.
+
+## 3. Check Rows
+
+Nothing is saved in this step. Each problem is shown once, with all rows that it
+affects.
+
+| Problem | Options |
+| --- | --- |
+| An object does not exist in NetBox | Use a similar object, add it, or select another |
+| A value is not valid | Use the suggested value or select another |
+| A required value is missing | Set one value for all affected rows, or skip them |
+| Two rows describe the same object | Import only the first row, or allow duplicates where NetBox supports them |
+| A rack unit is occupied | Edit the row. The nearest available unit is suggested |
+| An IP address is assigned to another object | Import the row without the address, or edit it. Assigned addresses are never moved |
+| A date format is ambiguous | Select day/month/year or month/day/year |
+| A description is longer than 200 characters | Move it to Comments or shorten it |
+
+Every correction can be undone. Files with more than 50 rows are checked in the
+background. Correct all problems first, and then select **Check Again**.
+
+Select the pencil at the end of a row to edit its values. Select **Skip Row** to
+leave the row out of the import.
+
+### Existing objects
+
+Existing objects are matched by the fields selected in step 2. They are shown as
+**Change**, with the old and new values. Blank cells do not clear values in
+NetBox. A value that you set for rows with a missing value is not applied to
+existing objects that already have one.
+
+Files exported from NetBox have an **ID** column. If the IDs and names in the
+file match NetBox, the ID identifies the object. Other columns named ID are not
+used, unless you match them yourself.
+
+### New device types
+
+Devices get their ports from the device type when they are created. Ports that
+are added to a device type later are not added to existing devices. To include
+the ports, paste or upload a device type definition (YAML).
+
+You can also import device types from a YAML or JSON file, including their
+interfaces and other components. Components are created for new device types only.
+
+### IP addresses without a mask
+
+The plugin uses the mask of the smallest prefix that contains the address. If no
+prefix contains it, `/32` is used, or `/128` for IPv6. You can set another mask
+for all of these addresses.
+
+If the cell contains `DHCP`, no address is assigned.
+
+### Devices without a name or rack
+
+The name and rack are optional. Devices without a name are matched by serial
+number, asset tag, MAC address or IP address. A rack face is used only for rows
+with a rack position.
+
+## 4. Result
+
+The result shows the objects that were added and changed, with links to the
+change log. To continue with rows that have problems, select **Fix Remaining
+Rows**.
+
+**Undo Import** deletes the added objects and restores the previous values of
+changed objects. If any of these objects has been changed since the import,
+nothing is undone and the changed objects are listed.
+
+Importing 2,000 devices takes several minutes, and undoing the import takes
+longer. You can leave the page and return to it from **Import > Imports**.
+
+### With netbox-change-approval
+
+Changes that require approval are applied after they are approved. When all
+requests from the import have been approved or rejected, rejected rows can be
+imported again. This also applies to management addresses that could not be
+assigned before the device was approved.
+
+## Saved Matches
+
+**Import > Saved Matches** lists the column matches and corrections from previous
+imports. You can rename or delete a saved match, and remove single corrections.

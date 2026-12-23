@@ -1,0 +1,9 @@
+{% load i18n %}
+{% if total %}
+  <div role="status">{% blocktrans %}{{ done }} of {{ total }} rows{% endblocktrans %}</div>
+  <div class="progress mt-2" role="progressbar" aria-valuenow="{{ percent }}" aria-valuemin="0" aria-valuemax="100" aria-label="{% trans "Progress" %}">
+    <svg class="progress-bar" width="{{ percent }}%" height="100%" aria-hidden="true"></svg>
+  </div>
+{% else %}
+  <div role="status"><span class="spinner-border spinner-border-sm text-secondary me-2" aria-hidden="true"></span>{% trans "Waiting for the background worker" %}</div>
+{% endif %}

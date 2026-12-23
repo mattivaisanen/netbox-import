@@ -1,0 +1,12 @@
+{% comment %}One form field, as inputs.build() describes it. With `bare`, only the input itself.{% endcomment %}
+{% if not bare %}<label class="form-label{% if input.required %} required{% endif %}" for="{{ input.id }}">{{ input.label }}</label>{% endif %}
+{% if input.options is not None %}
+  <select id="{{ input.id }}" name="{{ input.name }}" class="form-select{% if input.is_bad %} is-invalid{% endif %}"{% if bare %} aria-label="{{ input.label }}"{% endif %}>
+    {% for value, label in input.options %}<option value="{{ value }}"{% if value == input.value %} selected{% endif %}>{{ label }}</option>{% endfor %}
+  </select>
+{% elif input.is_long %}
+  <textarea id="{{ input.id }}" name="{{ input.name }}" class="form-control{% if input.is_bad %} is-invalid{% endif %}" rows="3">{{ input.value }}</textarea>
+{% else %}
+  <input id="{{ input.id }}" name="{{ input.name }}" type="text"{% if input.is_number %} inputmode="numeric"{% endif %} class="form-control{% if input.is_bad %} is-invalid{% endif %}" value="{{ input.value }}"{% if bare %} aria-label="{{ input.label }}"{% endif %}>
+{% endif %}
+{% if input.help_text %}<div class="form-text">{{ input.help_text }}</div>{% endif %}

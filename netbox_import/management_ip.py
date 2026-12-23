@@ -1,0 +1,156 @@
+"""
+The management interface of a device or virtual machine: the interface itself,
+its IP addresses (the first becomes the primary IP) and its MAC address.
+"""
+from django.core.exceptions import ValidationError
+from django.utils.translation import gettext as _
+
+from dcim.choices import InterfaceTypeChoices
+from dcim.models import Interface, MACAddress
+from ipam.models import IPAddress
+from virtualization.models import VMInterface
+
+from . import approvals
+from .access import save
+
+#: Interfaces with such names carry management traffic only.
+MANAGEMENT_NAMES = ('mgmt', 'management', 'oob', 'ilo', 'idrac', 'bmc', 'ipmi')
+
+
+class AddressTaken(Exception):
+    """The address belongs to something else in NetBox. It is never moved."""
+
+    def __init__(self, address, holder):
+        self.address = address
+        self.holder = holder
+        super().__init__(str(address))
+
+
+class ManagementWriter:
+    def __init__(self, user, options, vrf, batch_id=None):
+        self.user = user
+        self.vrf = vrf
+        self.batch_id = batch_id
+        self.name = options.get('mgmt_interface') or 'mgmt0'
+        self.type = options.get('mgmt_type') or InterfaceTypeChoices.TYPE_OTHER
+
+    def write(self, obj, data):
+        """Give `obj` what its row says. Nothing is saved for parts that are right already."""
+        mac = data.record.get('mgmt_mac')
+        if not data.addresses and not mac:
+            return
+        existing = [self.find_address(obj, network) for network, _given in data.addresses]
+        interface = next((address.assigned_object for address in existing if address and address.assigned_object), None)
+        interface = interface or self.interface(obj, data.record.get('mgmt_interface'))
+        written = []
+        for (network, given), address in zip(data.addresses, existing):
+            written.append(self.address(interface, network, given, address, data))
+        if mac:
+            self.mac(interface, mac)
+        if data.notes.get('mgmt_ip') != approvals.LATER:
+            self.primary(obj, written)
+
+    def interface(self, obj, wanted):
+        model = VMInterface if obj._meta.model_name == 'virtualmachine' else Interface
+        parent = 'virtual_machine' if model is VMInterface else 'device'
+        interfaces = list(model.objects.filter(**{parent: obj}))
+        if not wanted:
+            # A device type often brings its own management interface under another name.
+            primary = obj.primary_ip4 or obj.primary_ip6
+            if primary is not None and primary.assigned_object in interfaces:
+                return primary.assigned_object
+            managed = [interface for interface in interfaces if getattr(interface, 'mgmt_only', False)]
+            if len(managed) == 1:
+                return managed[0]
+        name = wanted or self.name
+        for interface in interfaces:
+            if interface.name.casefold() == name.casefold():
+                return interface
+        interface = model(**{parent: obj}, name=name)
+        if model is Interface:
+            interface.type = self.type
+            interface.mgmt_only = name.casefold().startswith(MANAGEMENT_NAMES)
+        return save(self.user, interface)
+
+    def find_address(self, obj, network):
+        """The IPAddress NetBox already has, if `obj` may use it."""
+        found = list(IPAddress.objects.filter(address__net_host=str(network.ip), vrf=self.vrf))
+        for address in found:
+            if self.owner(address) == obj:
+                return address
+        free = [address for address in found if address.assigned_object is None]
+        if free:
+            return free[0]
+        if found:
+            holder = self.owner(found[0])
+            visible = type(holder).objects.restrict(self.user, 'view').filter(pk=holder.pk).exists()
+            raise AddressTaken(network.ip, str(holder) if visible else '')
+        return None
+
+    @staticmethod
+    def owner(address):
+        assigned = address.assigned_object
+        return getattr(assigned, 'parent_object', None) or assigned if assigned is not None else None
+
+    def address(self, interface, network, given, address, data):
+        if address is None:
+            address = IPAddress(address=network, vrf=self.vrf, assigned_object=interface)
+            if data.dhcp:
+                address.status = 'dhcp'
+            return save(self.user, address)
+        # A mask that was added here does not replace one that somebody entered.
+        new_mask = given and address.address.prefixlen != network.prefixlen
+        if new_mask or address.assigned_object is None:
+            address.snapshot()
+            if new_mask:
+                address.address = network
+            if address.assigned_object is None:
+                address.assigned_object = interface
+            if not self.change(address):
+                # Only an address on the device's own interface can become its primary one.
+                data.notes['mgmt_ip'] = approvals.LATER
+        return address
+
+    def primary(self, obj, addresses):
+        """The first address of each IP version becomes the primary one."""
+        changed = False
+        for version, name in ((4, 'primary_ip4'), (6, 'primary_ip6')):
+            first = next((address for address in addresses if address.address.version == version), None)
+            if first is not None and getattr(obj, f'{name}_id') != first.pk:
+                if not changed:
+                    obj.snapshot()
+                setattr(obj, name, first)
+                changed = True
+        if changed:
+            self.change(obj)
+
+    def change(self, obj):
+        """
+        Save a changed object. Returns False when an approval plugin has stored
+        the change as a request and stopped the save, which is not a failure.
+        """
+        last_request = approvals.last_request(self.batch_id)
+        try:
+            save(self.user, obj)
+        except ValidationError:
+            if not approvals.is_waiting(self.batch_id, last_request):
+                raise
+            return False
+        return True
+
+    def mac(self, interface, text):
+        current = interface.primary_mac_address
+        if current is not None and str(current.mac_address).upper() == text:
+            return
+        mac = next((mac for mac in interface.mac_addresses.all() if str(mac.mac_address).upper() == text), None)
+        if mac is None:
+            mac = save(self.user, MACAddress(mac_address=text, assigned_object=interface))
+        interface.snapshot()
+        interface.primary_mac_address = mac
+        self.change(interface)
+
+
+def taken_text(exc):
+    if exc.holder:
+        return _('{address} is already used by {holder}.').format(address=exc.address, holder=exc.holder)
+    return _('{address} is already in use in NetBox.').format(address=exc.address)

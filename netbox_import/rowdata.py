@@ -1,0 +1,238 @@
+"""
+From the cells of a row to the values NetBox's import form gets.
+
+The order matters: cells, then what was typed in Edit Row, then values for
+blank fields, then fixes. Reading numbers, dates and addresses comes last.
+"""
+import dataclasses
+from dataclasses import dataclass
+
+from django.utils.text import slugify
+from django.utils.translation import gettext as _
+
+from . import values
+from .import_types import SCOPES
+from .values import ValueProblem
+
+#: Longest description NetBox accepts.
+DESCRIPTION_LENGTH = 200
+
+
+@dataclass
+class Problem:
+    """Something that keeps a row from being imported. Equal problems of several rows form one group."""
+    kind: str
+    field: str = ''
+    value: str = ''
+    scope: tuple = ()
+    message: str = ''
+    details: dict = dataclasses.field(default_factory=dict)
+
+
+@dataclass
+class RowData:
+    row: object
+    #: {field: text}, only fields with a value.
+    record: dict = dataclasses.field(default_factory=dict)
+    #: {field: value before any fix}
+    original: dict = dataclasses.field(default_factory=dict)
+    #: {field: values of the fields it is searched within}, when its fix was looked up
+    scopes: dict = dataclasses.field(default_factory=dict)
+    #: True when the rack face is the same for every row, instead of in the file.
+    filled_face: bool = False
+    #: Fields that were blank and got the value given for all rows without one.
+    defaulted: set = dataclasses.field(default_factory=set)
+    #: {field: short remark for the list of rows}
+    notes: dict = dataclasses.field(default_factory=dict)
+    problems: list = dataclasses.field(default_factory=list)
+    #: Management addresses: [(IPNetwork, mask was in the file)].
+    addresses: list = dataclasses.field(default_factory=list)
+    #: Lists of parts: {'interfaces': [{...}]}.
+    parts: dict = dataclasses.field(default_factory=dict)
+    dhcp: bool = False
+    #: False when the mask of `address` was added here.
+    has_mask: bool = True
+    #: The long texts for comments, without the ones NetBox already has.
+    comments: list = dataclasses.field(default_factory=list)
+
+    def problem_fields(self):
+        return {problem.field for problem in self.problems}
+
+
+def ordered(names):
+    """Fields that narrow others first, so that a scope has its final value when it is used."""
+    return sorted(names, key=lambda name: len(SCOPES.get(name, ())))
+
+
+def scope_of(name, record):
+    return tuple(record.get(other, '') for other in SCOPES.get(name, ()))
+
+
+class RowBuilder:
+    def __init__(self, import_, import_type, fixes, masks):
+        self.type = import_type
+        self.options = import_.options
+        self.headers = import_.headers
+        self.fixes = fixes
+        self.masks = masks
+        self.cell_notes = import_.options.get('cell_note_texts', {}) if import_.options.get('cell_notes') else {}
+        self.columns = [(index, name) for index, name in enumerate(self.options.get('columns', []))
+                        if name in import_type.fields]
+        comment_columns = [index for index, name in self.columns if name == 'comments']
+        #: Comments get the column's name in front, unless the only column is one for comments anyway.
+        self.label_comments = len(comment_columns) > 1 or any(
+            index not in self.options.get('comment_columns', []) for index in comment_columns)
+
+    def build(self, row):
+        data = RowData(row)
+        self._read_cells(data)
+        self._read_edits(data)
+        self._fill(data, self.options.get('constants', {}))
+        self._apply_fixes(data)
+        filled = set(data.record)
+        self._fill(data, self.fixes.defaults)
+        data.defaulted = set(data.record) - filled
+        self._finish(data)
+        for name in list(data.record):
+            self._convert(data, name)
+        for name, numbers in self.fixes.clear.items():
+            if row.number in numbers:
+                data.record.pop(name, None)
+                data.original.pop(name, None)
+                data.problems = [problem for problem in data.problems if problem.field != name]
+                if name == 'mgmt_ip':
+                    data.addresses = []
+        return data
+
+    # Where the values come from
+
+    def _read_cells(self, data):
+        cells = data.row.values
+        for index, name in self.columns:
+            text = cells[index] if index < len(cells) else ''
+            if values.is_blank(text):
+                continue
+            if name == 'comments':
+                data.comments.append(f'{self.headers[index]}: {text}' if self.label_comments else text)
+            else:
+                data.original[name] = text
+        if note := self.cell_notes.get(str(data.row.number)):
+            data.comments.append(note)
+
+    def _read_edits(self, data):
+        """Values from Edit Row replace those of the file, also with nothing."""
+        for name, text in data.row.edits.items():
+            if name == 'comments':
+                data.comments = [text] if text else []
+            elif name in self.type.fields:
+                data.original.pop(name, None)
+                if text:
+                    data.original[name] = text
+
+    def _fill(self, data, source):
+        """Values for fields that are still blank."""
+        for name, text in source.items():
+            if name not in self.type.fields or not text:
+                continue
+            if name == 'comments':
+                data.comments = data.comments or [text]
+            elif not data.original.get(name) and not data.record.get(name):
+                data.original[name] = data.record[name] = text
+                if name == 'face':
+                    data.filled_face = True
+
+    def _apply_fixes(self, data):
+        record = data.record = {}
+        for name in ordered(data.original):
+            text = data.original[name]
+            if self.type.fields[name].kind == 'objects':
+                items = [item.strip() for item in text.replace(';', ',').split(',') if item.strip()]
+                changed = [(self.fixes.for_value(name, item, ()) or {name: item})[name] for item in items]
+                record[name] = ','.join(dict.fromkeys(item for item in changed if item))
+                continue
+            data.scopes[name] = scope_of(name, record)
+            record.update(self.fixes.for_value(name, text, data.scopes[name]) or {name: text})
+
+    def _finish(self, data):
+        record = data.record
+        # NetBox rejects a rack face without a position, and devices outside racks are normal.
+        if data.filled_face and not record.get('position'):
+            record.pop('face', None)
+            data.original.pop('face', None)
+        parts = [record.get(name, '') for name in self.options.get('name_from', []) if name]
+        if 'name' in self.type.fields and not record.get('name') and parts and all(parts):
+            record['name'] = '-'.join(parts)[:64]
+        if data.comments and 'comments' in self.type.fields:
+            record['comments'] = '\n\n'.join(data.comments)
+
+    # Reading values
+
+    def _convert(self, data, name):
+        info = self.type.fields[name]
+        text = data.record[name]
+        try:
+            if info.kind == 'boolean':
+                data.record[name] = values.to_boolean(text)
+            elif info.kind in ('integer', 'decimal'):
+                data.record[name] = values.to_number(text, whole=info.kind == 'integer' or name == 'position')
+            elif info.kind in ('date', 'datetime'):
+                data.record[name] = values.to_date(text, self.fixes.order)
+            elif info.kind == 'id':
+                data.record[name] = values.to_id(text)
+            elif info.kind == 'parts':
+                data.parts[name] = values.to_parts(text)
+                data.record[name] = str(len(data.parts[name]))
+            elif info.kind == 'mac':
+                data.record[name] = values.to_mac(text)
+            elif info.kind == 'choice':
+                data.record[name] = values.exact_choice(info, text) or text
+            elif info.kind == 'address':
+                self._address(data, name, text)
+            elif name == 'description' and len(text) > DESCRIPTION_LENGTH:
+                self._long_description(data, text)
+        except ValueProblem as exc:
+            del data.record[name]
+            # Dates are one question for the whole file. Other values are one per value.
+            value = '' if exc.kind == 'date_order' else text
+            data.problems.append(Problem(exc.kind, name, value, message='' if exc.kind == 'date_order' else str(exc)))
+
+    def _address(self, data, name, text):
+        addresses, data.dhcp = values.split_addresses(text)
+        if name == 'address' and len(addresses) > 1:
+            raise ValueProblem(_('Each row must have one IP address.'))
+        if data.dhcp and name == 'address' and not data.record.get('status'):
+            data.record['status'] = 'dhcp'
+        if not addresses:
+            if name == 'address':
+                raise ValueProblem(_('Each row must have one IP address.'))
+            del data.record[name]
+            return
+        vrf = self.masks.vrf(data.record.get('vrf') if name == 'address' else self.options.get('mgmt_vrf'))
+        found = []
+        for address in addresses:
+            network, source = self.masks.with_mask(address, vrf)
+            found.append((network, source is None))
+            if source and name not in data.notes:
+                data.notes[name] = source
+        data.addresses = found
+        data.has_mask = found[0][1]
+        data.record[name] = ', '.join(str(network) for network, _given in found)
+
+    def _long_description(self, data, text):
+        how = self.fixes.long.get('description')
+        if how == 'cut':
+            data.record['description'] = text[:DESCRIPTION_LENGTH - 1].rstrip() + '…'
+        elif how == 'comments' and 'comments' in self.type.fields:
+            del data.record['description']
+            data.comments.insert(0, text)
+            data.record['comments'] = '\n\n'.join(data.comments)
+        else:
+            data.problems.append(Problem('long', 'description'))
+
+
+def add_slug(record, fields):
+    """A slug made from the name, for types that need one and files that have none."""
+    if 'slug' in fields and not record.get('slug'):
+        text = record.get('name') or record.get('model')
+        if text and (slug := slugify(text)):
+            record['slug'] = slug

@@ -1,0 +1,97 @@
+{% extends 'netbox_import/base.html' %}
+{% load i18n helpers buttons static %}
+
+{% block title %}{{ object }}{% endblock %}
+{% block intro %}{% if object.sheet and object.sheet != object.name %}{% blocktrans with name=type_name sheet=object.sheet %}{{ name }} from sheet "{{ sheet }}"{% endblocktrans %}{% else %}{{ type_name }}{% endif %}{% endblock %}
+
+{% block control-buttons %}
+  {% if perms.netbox_import.add_import %}<a class="btn btn-outline-primary" href="{% url 'plugins:netbox_import:import_new' %}"><i class="mdi mdi-plus-thick me-1" aria-hidden="true"></i>{% trans "New Import" %}</a>{% endif %}
+  {% action_buttons actions object %}
+{% endblock %}
+
+{% block content %}
+{% if object.error %}<div class="alert alert-danger" role="alert"><strong>{% trans "The last action failed." %}</strong> {{ object.error }}</div>{% endif %}
+
+{% if object.has_written %}
+  <div class="alert alert-success d-flex gap-2" role="status">
+    <i class="mdi mdi-check-circle fs-2" aria-hidden="true"></i>
+    <div><strong>{% blocktrans count counter=done %}{{ counter }} row imported.{% plural %}{{ counter }} rows imported.{% endblocktrans %}</strong>
+      {% if same %}{% blocktrans count counter=same %}{{ counter }} row already matched NetBox.{% plural %}{{ counter }} rows already matched NetBox.{% endblocktrans %}{% endif %}
+      {% if skipped %}{% blocktrans count counter=skipped %}{{ counter }} row was skipped.{% plural %}{{ counter }} rows were skipped.{% endblocktrans %}{% endif %}
+    </div>
+  </div>
+  {% if waiting %}
+    <div class="alert alert-warning d-flex gap-2" role="status"><i class="mdi mdi-account-clock-outline fs-2" aria-hidden="true"></i><div><strong>{% blocktrans count counter=waiting %}{{ counter }} row is waiting for approval.{% plural %}{{ counter }} rows are waiting for approval.{% endblocktrans %}</strong> {% trans "The changes are applied after they are approved." %}</div></div>
+  {% endif %}
+  {% if left %}
+    <div class="alert alert-warning d-flex flex-wrap justify-content-between align-items-center gap-2" role="status">
+      <div class="d-flex gap-2 nbi-grow"><i class="mdi mdi-alert fs-2" aria-hidden="true"></i><div><strong>{% blocktrans count counter=left %}{{ counter }} row has problems and was not imported.{% plural %}{{ counter }} rows have problems and were not imported.{% endblocktrans %}</strong> {% trans "You can correct them now, or later from the Imports page." %}</div></div>
+      {% if may_work %}<a class="btn btn-primary" href="{% url 'plugins:netbox_import:import_check' pk=object.pk %}">{% trans "Fix Remaining Rows" %}</a>{% endif %}
+    </div>
+  {% endif %}
+{% elif object.status == 'undone' %}
+  <div class="alert alert-info d-flex flex-wrap justify-content-between align-items-center gap-2" role="status">
+    <div class="d-flex gap-2 nbi-grow"><i class="mdi mdi-undo fs-2" aria-hidden="true"></i><div><strong>{% trans "The import was undone." %}</strong> {% trans "Added objects were deleted, and changed objects were restored to their previous values. The rows and your corrections have been kept." %}</div></div>
+    {% if may_work %}<a class="btn btn-primary" href="{% url 'plugins:netbox_import:import_check' pk=object.pk %}">{% trans "Check Rows Again" %}</a>{% endif %}
+  </div>
+{% else %}
+  <div class="alert alert-info" role="status">{% trans "Nothing has been imported yet." %}</div>
+{% endif %}
+
+<div class="row">
+  <div class="col-12 col-lg-7">
+    <div class="card mb-3">
+      <h2 class="card-header">{% trans "What Changed In NetBox" %}</h2>
+      <div class="table-responsive">
+        <table class="table table-hover object-list">
+          <thead><tr><th scope="col">{% trans "Type" %}</th><th scope="col">{% trans "Added" %}</th><th scope="col">{% trans "Changed" %}</th><th scope="col"><span class="visually-hidden">{% trans "Actions" %}</span></th></tr></thead>
+          <tbody>
+            {% for item in summary %}
+              <tr><td>{{ item.name }}</td><td>{{ item.added }}</td><td>{{ item.changed }}</td>
+                <td class="text-end"><a href="{% url 'core:objectchange_list' %}?changed_object_type_id={{ item.type.pk }}{% for request_id in requests %}&amp;request_id={{ request_id }}{% endfor %}">{% trans "Show" %}<span class="visually-hidden"> {{ item.name }}</span></a></td></tr>
+            {% empty %}
+              <tr><td colspan="4" class="text-secondary">{% if object.has_written and not may_view_log %}{% trans "You do not have permission to view the change log." %}{% else %}{% trans "None" %}{% endif %}</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+  <div class="col-12 col-lg-5">
+    <div class="card mb-3">
+      <h2 class="card-header">{% trans "Import" %}</h2>
+      <table class="table table-hover attr-table mb-0">
+        <tr><th scope="row">{% trans "Status" %}</th><td>{% badge object.get_status_display bg_color=object.get_status_color %}</td></tr>
+        <tr><th scope="row">{% trans "File" %}</th><td class="text-break">{{ object.name }}</td></tr>
+        <tr><th scope="row">{% trans "Imported by" %}</th><td>{{ object.user|placeholder }}</td></tr>
+        <tr><th scope="row">{% trans "Time" %}</th><td>{{ object.imported|isodatetime:"minutes"|placeholder }}</td></tr>
+        <tr><th scope="row">{% trans "Change log" %}</th><td>{% if entry_count %}<a href="{% url 'core:objectchange_list' %}?{% for request_id in requests %}{% if not forloop.first %}&amp;{% endif %}request_id={{ request_id }}{% endfor %}">{% blocktrans count counter=entry_count %}{{ counter }} entry{% plural %}{{ counter }} entries{% endblocktrans %}</a>{% else %}—{% endif %}</td></tr>
+      </table>
+    </div>
+  </div>
+</div>
+{% if object.has_written and may_work %}
+  <button type="button" class="btn btn-outline-danger" data-bs-toggle="modal" data-bs-target="#nbi-undo"><i class="mdi mdi-undo me-1" aria-hidden="true"></i>{% trans "Undo Import" %}</button>
+{% endif %}
+{% endblock %}
+
+{% block modals %}
+{% include 'inc/htmx_modal.html' %}
+{% if object.has_written and may_work %}
+<div class="modal fade" id="nbi-undo" tabindex="-1" aria-labelledby="nbi-undo-title" aria-hidden="true">
+  <div class="modal-dialog"><form class="modal-content" method="post" action="{% url 'plugins:netbox_import:import_undo' pk=object.pk %}" data-nbi-once>
+    {% csrf_token %}
+    <div class="modal-header"><h2 class="modal-title fs-3" id="nbi-undo-title">{% trans "Undo Import" %}</h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{% trans "Close" %}"></button></div>
+    <div class="modal-body">
+      <p>{% trans "This deletes all objects that the import added and restores the previous values of changed objects:" %}</p>
+      <ul>{% for item in summary %}<li>{{ item.name }}: {% if item.added %}{% blocktrans with count=item.added %}{{ count }} deleted{% endblocktrans %}{% endif %}{% if item.added and item.changed %}, {% endif %}{% if item.changed %}{% blocktrans with count=item.changed %}{{ count }} restored{% endblocktrans %}{% endif %}</li>{% endfor %}</ul>
+      <p class="mb-0 text-secondary">{% trans "If any of these objects has been changed since the import, nothing is undone and the changed objects are listed." %}</p>
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{% trans "Keep Import" %}</button>
+      <button type="submit" class="btn btn-danger">{% trans "Undo Import" %}</button>
+    </div>
+  </form></div>
+</div>
+{% endif %}
+{% endblock %}

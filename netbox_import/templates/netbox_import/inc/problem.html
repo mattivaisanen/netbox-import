@@ -1,0 +1,53 @@
+{% load i18n %}
+{% comment %}One group of problems with its answers. The form of Add and Select Another opens below it.{% endcomment %}
+<div class="list-group-item">
+  <form method="post" action="{% url 'plugins:netbox_import:import_fix' pk=import.pk %}" data-nbi-once>
+    {% csrf_token %}
+    <input type="hidden" name="key" value="{{ group.key }}">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+      <div class="nbi-grow">
+        <div><i class="mdi mdi-alert text-danger me-1" aria-hidden="true"></i><strong class="text-break">{{ group.title }}</strong></div>
+        <div class="text-secondary">{{ group.text }}
+          {% if group.rows > 3 %}<a href="?problem={{ group.key }}#nbi-rows">{% trans "Show rows" %}</a>{% endif %}
+        </div>
+      </div>
+      <div class="btn-list align-items-center">
+        {% with first=group.suggestions.0 %}{% if first %}
+          <button type="submit" name="action" value="suggestion:0" class="btn btn-outline-primary">{% blocktrans with name=first.label %}Use {{ name }}{% endblocktrans %}</button>
+        {% endif %}{% endwith %}
+        {% if group.can_add %}
+          <a class="btn btn-outline-primary" href="{% url 'plugins:netbox_import:import_panel' pk=import.pk %}?key={{ group.key }}&amp;action=add" hx-get="{% url 'plugins:netbox_import:import_panel' pk=import.pk %}?key={{ group.key }}&amp;action=add" hx-target="#panel-{{ group.key }}">{% blocktrans with name=group.add_label %}Add {{ name }}{% endblocktrans %}</a>
+        {% endif %}
+        {% if group.can_select %}
+          <a class="btn btn-outline-primary" href="{% url 'plugins:netbox_import:import_panel' pk=import.pk %}?key={{ group.key }}&amp;action=select" hx-get="{% url 'plugins:netbox_import:import_panel' pk=import.pk %}?key={{ group.key }}&amp;action=select" hx-target="#panel-{{ group.key }}">{% trans "Select Another" %}</a>
+        {% endif %}
+        {% if group.can_set %}
+          <div class="nbi-select">{% include 'netbox_import/inc/input.html' with input=group.input bare=True %}</div>
+          <button type="submit" name="action" value="default" class="btn btn-outline-primary">{% blocktrans count counter=group.rows %}Use For {{ counter }} Row{% plural %}Use For {{ counter }} Rows{% endblocktrans %}</button>
+        {% endif %}
+        {% if group.is_order %}
+          <button type="submit" name="action" value="order:dmy" class="btn btn-outline-primary">{% trans "Use Day/Month/Year" %}</button>
+          <button type="submit" name="action" value="order:mdy" class="btn btn-outline-primary">{% trans "Use Month/Day/Year" %}</button>
+        {% endif %}
+        {% if group.is_long %}
+          {% if group.has_comments %}<button type="submit" name="action" value="long:comments" class="btn btn-outline-primary">{% trans "Move To Comments" %}</button>{% endif %}
+          <button type="submit" name="action" value="long:cut" class="btn btn-outline-primary">{% trans "Shorten Text" %}</button>
+        {% endif %}
+        {% if group.is_duplicate %}
+          {% if group.can_clear %}<button type="submit" name="action" value="clear" class="btn btn-outline-primary">{% blocktrans with number=group.number %}Assign To Row {{ number }}{% endblocktrans %}</button>
+          {% elif group.can_allow %}<button type="submit" name="action" value="allow" class="btn btn-outline-primary">{% trans "Allow Duplicates" %}</button>{% endif %}
+          <button type="submit" name="action" value="first" class="btn btn-outline-primary">{% blocktrans with number=group.number %}Import Only Row {{ number }}{% endblocktrans %}</button>
+        {% elif group.can_clear %}
+          <button type="submit" name="action" value="clear" class="btn btn-outline-primary">{% trans "Import Without Address" %}</button>
+        {% endif %}
+        {% if group.can_edit %}
+          <a class="btn btn-outline-primary" href="{% url 'plugins:netbox_import:import_row' pk=import.pk number=group.number %}" hx-get="{% url 'plugins:netbox_import:import_row' pk=import.pk number=group.number %}" hx-target="#htmx-modal-content" data-bs-toggle="modal" data-bs-target="#htmx-modal">{% trans "Edit Row" %}</a>
+        {% endif %}
+        {% if group.can_skip %}
+          <button type="submit" name="action" value="skip" class="btn btn-outline-primary">{% blocktrans count counter=group.rows %}Skip Row{% plural %}Skip {{ counter }} Rows{% endblocktrans %}</button>
+        {% endif %}
+      </div>
+    </div>
+  </form>
+  <div id="panel-{{ group.key }}" data-nbi-panel></div>
+</div>
