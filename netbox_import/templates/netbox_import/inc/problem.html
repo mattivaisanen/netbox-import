@@ -25,6 +25,21 @@
           <div class="nbi-select">{% include 'netbox_import/inc/input.html' with input=group.input bare=True %}</div>
           <button type="submit" name="action" value="default" class="btn btn-outline-primary">{% blocktrans count counter=group.rows %}Use For {{ counter }} Row{% plural %}Use For {{ counter }} Rows{% endblocktrans %}</button>
         {% endif %}
+        {% if group.can_move %}
+          <button type="submit" name="action" value="remark:comments" class="btn btn-outline-primary">{% trans "Move To Comments" %}</button>
+        {% endif %}
+        {% if group.can_blank %}
+          <button type="submit" name="action" value="clear" class="btn btn-outline-primary">{% trans "Leave Blank" %}</button>
+        {% endif %}
+        {% if group.is_remark %}
+          {% if group.has_comments %}<button type="submit" name="action" value="remark:comments" class="btn btn-outline-primary">{% trans "Move To Comments" %}</button>{% endif %}
+          <button type="submit" name="action" value="remark:blank" class="btn btn-outline-primary">{% trans "Remove Text" %}</button>
+          {% if group.can_keep %}<button type="submit" name="action" value="remark:keep" class="btn btn-outline-primary">{% trans "Keep Text" %}</button>{% endif %}
+        {% endif %}
+        {% if group.is_rack_location %}
+          <button type="submit" name="action" value="racklocation" class="btn btn-outline-primary">{% trans "Use Location Of Rack" %}</button>
+          <button type="submit" name="action" value="clear" class="btn btn-outline-primary">{% trans "Leave Rack Blank" %}</button>
+        {% endif %}
         {% if group.is_order %}
           <button type="submit" name="action" value="order:dmy" class="btn btn-outline-primary">{% trans "Use Day/Month/Year" %}</button>
           <button type="submit" name="action" value="order:mdy" class="btn btn-outline-primary">{% trans "Use Month/Day/Year" %}</button>

@@ -24,7 +24,7 @@ from django.utils.translation import gettext as _
 from rq.timeouts import JobTimeoutException
 
 from core.models import ObjectChange
-from dcim.models import Device, DeviceType
+from dcim.models import Device, DeviceType, Rack
 from extras.choices import CustomFieldUIEditableChoices
 from extras.models import CustomField
 from ipam.models import IPAddress
@@ -32,7 +32,7 @@ from netbox.context import events_queue
 from utilities.exceptions import AbortRequest
 from utilities.forms.utils import restrict_form_fields
 
-from . import additions, approvals, fixes, masks, words
+from . import additions, approvals, fixes, masks, values, words
 from .access import error_text, may, require
 from .choices import ImportStatusChoices, RowStateChoices
 from .groups import Groups
@@ -40,7 +40,7 @@ from .import_types import SCOPES, get_type
 from .management_ip import AddressTaken, ManagementWriter, taken_text
 from .models import Import, ImportRow, SavedMatch
 from .progress import set_progress
-from .rowdata import Problem, RowBuilder, add_slug
+from .rowdata import Problem, RowBuilder, add_slug, remark_problem
 
 #: Fields that stand for the same object under another attribute.
 ATTRIBUTES = {
@@ -112,6 +112,7 @@ class Runner:
         self.rule = self.type.match_rule(self.options.get('match_by'))
         self.notes = Counter()
         self.mask_prefixes = Counter()
+        self.no_prefix = Counter()
         self._known = {}
         self._defaults = None
 
@@ -146,6 +147,8 @@ class Runner:
     def _rows(self, rows):
         built = [self.builder.build(row) for row in rows]
         active = [data for data in built if not self._is_skipped(data.row)]
+        if self.fixes.rack_location:
+            self._use_rack_locations(active)
         self._find_duplicates(active)
         additions.create(self.import_.fixes, self.request, built=active if self.save else None)
         todo = built if self.save else self._not_checked_yet(built)
@@ -165,8 +168,7 @@ class Runner:
         fields = {name for data in built for name in data.record}
         depends = any(self.type.fields[name].model is self.type.model for name in fields)
         recent = self.import_.check_result.get('time', 0) > time.time() - TRUST_SECONDS
-        new_objects = [fix['id'] for fix in self.fixes.additions]
-        basis = json.dumps([self.options, self.user.pk, new_objects], sort_keys=True)
+        basis = json.dumps([self.options, self.user.pk], sort_keys=True)
         todo, racks = [], set()
         for data in built:
             before, data.row.checked = data.row.checked, self._fingerprint(data, basis)
@@ -180,7 +182,9 @@ class Runner:
 
     def _fingerprint(self, data, basis):
         parts = [basis, data.record, data.comments, [str(item) for item in data.addresses], self._is_skipped(data.row),
-                 [self.groups.key(problem) for problem in data.problems]]
+                 [self.groups.key(problem) for problem in data.problems],
+                 # Another new object matters only to the rows that use it.
+                 [fix['id'] for fix in additions.used_by(self.fixes.additions, [data])]]
         return hashlib.sha256(json.dumps(parts, sort_keys=True).encode()).hexdigest()
 
     @staticmethod
@@ -476,12 +480,15 @@ class Runner:
         for name, others in FOLLOWS.items():
             if with_errors.intersection(others):
                 problems = [problem for problem in problems if problem.field != name]
-        if {'manufacturer', 'device_type'} <= missing:
+        if conflict := self._rack_conflict(data, record):
+            # The location of the rack will be used, so the one in the file does not have to exist.
+            problems = [problem for problem in problems if problem.field not in ('rack', 'location')] + [conflict]
+        if 'device_type' in missing and 'manufacturer' in with_errors:
             # The form for the new device type asks for its manufacturer too.
             problems = [problem for problem in problems if problem.field != 'manufacturer']
-        else:
-            problems = [problem for problem in problems if problem.kind != 'missing'
-                        or not with_errors.intersection(SCOPES.get(problem.field, ()))]
+            with_errors = with_errors - {'manufacturer'}
+        problems = [problem for problem in problems if problem.kind != 'missing'
+                    or not with_errors.intersection(SCOPES.get(problem.field, ()))]
         if not problems:
             for error in errors.get('__all__', ()):
                 problems.append(Problem('other', message=error_text(error)))
@@ -489,6 +496,32 @@ class Runner:
             if problem.field == 'position' and problem.kind == 'other':
                 self._explain_position(problem, form, record)
         return problems
+
+    def _rack_conflict(self, data, record):
+        """The problem of a rack that NetBox has in another location than the file, or None."""
+        if self.fixes.rack_location or not all(record.get(name) for name in ('site', 'rack', 'location')):
+            return None
+        found = self._racks(record)
+        if not found or record['location'] in found:
+            return None
+        return Problem('rack_location', 'rack', details={
+            'rack': record['rack'], 'location': record['location'], 'place': found[0]})
+
+    def _use_rack_locations(self, built):
+        """Devices take the location of their rack. NetBox does not accept another one."""
+        for data in built:
+            if all(data.record.get(name) for name in ('site', 'rack', 'location')):
+                found = self._racks(data.record)
+                if len(found) == 1:
+                    data.record['location'] = found[0]
+
+    def _racks(self, record):
+        """The locations of the racks with this name at this site. A rack without a location has ''."""
+        key = ('rack', record['site'], record['rack'])
+        if key not in self._known:
+            self._known[key] = [name or '' for name in Rack.objects.restrict(self.user, 'view').filter(
+                site__name=record['site'], name=record['rack']).values_list('location__name', flat=True)]
+        return self._known[key]
 
     def _errors_by_field(self, form):
         """
@@ -515,11 +548,15 @@ class Runner:
         if name == 'face' and not value and record.get('position'):
             return Problem('required', name)  # NetBox requires it only together with a position
         if error.code == 'invalid_choice' and info.kind == 'choice':
+            if values.split_remark(info, original) and not values.alike_choices(info, original):
+                return remark_problem(name, original)
             return Problem('choice', name, original)
         if error.code == 'invalid_choice' and info.model is not None:
             if info.kind == 'objects':
                 item = str((error.params or {}).get('value', value))
                 return Problem('missing', name, item, details={'current': item})
+            if info.kind == 'object' and values.split_remark(info, original) and name not in data.kept:
+                return remark_problem(name, original)
             scope = data.scopes.get(name, ())
             # A fix may already have changed the value; then the changed one is what does not exist.
             return Problem('missing', name, original, scope, details={'current': value, 'record': {
@@ -590,6 +627,8 @@ class Runner:
         if self.type.has_management:
             for network, _given in data.addresses:
                 yield 'address', 'mgmt_ip', str(network.ip)
+            if record.get('mgmt_mac'):
+                yield 'value', 'mgmt_mac', record['mgmt_mac']
 
     # What the page shows
 
@@ -648,6 +687,8 @@ class Runner:
         for name, source in data.notes.items():
             if source == masks.FROM_PREFIX and data.addresses:
                 self.mask_prefixes[str(data.addresses[0][0].cidr)] += 1
+            elif source == masks.SINGLE_HOST and data.addresses:
+                self.no_prefix[str(masks.nearby(data.addresses[0][0].ip))] += 1
         if 'name' in self.type.fields and not data.record.get('name') and data.row.state in STATES.READY:
             self.notes['nameless'] += 1
         for name in ('name', 'serial', 'asset_tag'):
@@ -665,6 +706,7 @@ class Runner:
             'groups': self.groups.as_list(),
             'notes': dict(self.notes),
             'mask_prefixes': dict(self.mask_prefixes.most_common(5)),
+            'no_prefix': dict(self.no_prefix.most_common(5)),
         }
         import_.checked_by = self.user
         import_.is_checked = True

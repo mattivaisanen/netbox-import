@@ -10,6 +10,11 @@ FROM_FIX = 'mask_set'
 SINGLE_HOST = 'mask_host'
 
 
+def nearby(address):
+    """The usual network size around an address, to describe where addresses are."""
+    return netaddr.IPNetwork(f'{address}/{24 if address.version == 4 else 64}').cidr
+
+
 class Masks:
     """
     NetBox cannot store an address without a mask. The mask comes from the

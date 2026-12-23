@@ -14,18 +14,20 @@
       <button type="submit" name="action" value="check" class="btn btn-primary">{% trans "Check Again" %}</button>
     </form>
   </div>
-{% elif not groups and ready %}
+{% elif not has_problems and ready %}
   <div class="alert alert-success d-flex gap-2" role="status"><i class="mdi mdi-check-circle fs-2" aria-hidden="true"></i><div>{% trans "All rows are ready to import." %}</div></div>
-{% elif not groups and not left %}
+{% elif not has_problems and not left %}
   <div class="alert alert-info d-flex gap-2" role="status"><i class="mdi mdi-information-outline fs-2" aria-hidden="true"></i><div>{% trans "There is nothing to import. All rows already match NetBox or are skipped." %}</div></div>
 {% endif %}
 
-{% if groups or fixes %}
+{% if has_problems or fixes %}
 <div class="card mb-3">
-  <h2 class="card-header"><span>{% trans "Problems" %} <span class="badge text-bg-{% if groups %}red{% else %}secondary{% endif %} ms-1">{{ group_count }}</span></span></h2>
+  <h2 class="card-header"><span>{% trans "Problems" %} <span class="badge text-bg-{% if has_problems %}red{% else %}secondary{% endif %} ms-1">{{ group_count }}</span></span></h2>
   <div class="list-group list-group-flush">
+    {% if suggested %}{% include 'netbox_import/inc/suggestions.html' %}{% endif %}
+    {% for item in missing %}{% include 'netbox_import/inc/missing.html' %}{% endfor %}
     {% for group in groups %}{% include 'netbox_import/inc/problem.html' %}{% endfor %}
-    {% if group_count > groups|length %}
+    {% if single_count > groups|length %}
       <div class="list-group-item"><a href="?all=1">{% blocktrans %}Show all {{ group_count }} problems{% endblocktrans %}</a></div>
     {% endif %}
     {% for fix in fixes %}
@@ -36,6 +38,20 @@
           <div class="nbi-grow text-break"><i class="mdi mdi-check-circle text-green me-1" aria-hidden="true"></i>{{ fix.text }}</div>
           <button type="submit" name="action" value="undo" class="btn btn-sm btn-ghost-primary" aria-label="{% blocktrans with text=fix.text %}Undo: {{ text }}{% endblocktrans %}">{% trans "Undo" %}</button>
         </form>
+        {% if fix.fixes %}
+          <details class="ms-4">
+            <summary class="text-secondary">{% trans "Show details" %}</summary>
+            <form method="post" action="{% url 'plugins:netbox_import:import_fix' pk=import.pk %}" class="nbi-list" data-nbi-once>
+              {% csrf_token %}<input type="hidden" name="action" value="undo">
+              {% for item in fix.fixes %}
+                <div class="d-flex justify-content-between align-items-center gap-2">
+                  <span class="text-break">{{ item.text }}</span>
+                  <button type="submit" name="id" value="{{ item.id }}" class="btn btn-sm btn-ghost-primary" aria-label="{% blocktrans with text=item.text %}Undo: {{ text }}{% endblocktrans %}">{% trans "Undo" %}</button>
+                </div>
+              {% endfor %}
+            </form>
+          </details>
+        {% endif %}
       </div>
     {% endfor %}
   </div>
@@ -51,8 +67,8 @@
         <form method="post" action="{% url 'plugins:netbox_import:import_fix' pk=import.pk %}" class="d-flex flex-wrap justify-content-between align-items-center gap-2" data-nbi-once>
           {% csrf_token %}
           <div class="nbi-grow">
-            <i class="mdi mdi-information-outline text-secondary me-1" aria-hidden="true"></i><strong>{% blocktrans count counter=mask_count %}{{ counter }} address uses a host mask (/32 or /128){% plural %}{{ counter }} addresses use a host mask (/32 or /128){% endblocktrans %}</strong>
-            <div class="text-secondary">{% trans "The file does not specify a mask, and no prefix in NetBox contains these addresses." %}</div>
+            <i class="mdi mdi-information-outline text-secondary me-1" aria-hidden="true"></i><strong>{% blocktrans count counter=mask_count %}{{ counter }} address has no matching prefix in NetBox{% plural %}{{ counter }} addresses have no matching prefix in NetBox{% endblocktrans %}</strong>
+            <div class="text-secondary">{% if no_prefix %}{% blocktrans %}They belong to these networks: {{ no_prefix }}.{% endblocktrans %} {% endif %}{% trans "They are imported with the mask /32 (/128 for IPv6), unless you select another one." %}</div>
           </div>
           <div class="btn-list align-items-center">
             <div><select name="length" class="form-select" aria-label="{% trans "Mask for IPv4 addresses" %}">{% for length in mask_lengths %}<option value="{{ length }}"{% if length == 24 %} selected{% endif %}>/{{ length }}</option>{% endfor %}</select></div>

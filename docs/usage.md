@@ -15,7 +15,8 @@ with required fields first, and lists of allowed values.
 
 When the file is read:
 
-- Blank rows and rows with totals are left out.
+- Blank rows, totals, and headings between the rows are left out. Their row
+  numbers are listed in step 3.
 - The value of a merged cell is used in all of its rows. Hidden rows are
   included.
 - Columns with passwords or keys are not imported or saved.
@@ -50,9 +51,17 @@ The other settings on the page:
 Nothing is saved in this step. Each problem is shown once, with all rows that it
 affects.
 
+Values with a suggested correction are in one list at the top. Clear the
+suggestions that are not correct, and apply the others together. To answer one
+of them differently, select **Other Options**. A similar name with another number,
+such as another model, is not in the list. It is always confirmed separately.
+
 | Problem | Options |
 | --- | --- |
-| An object does not exist in NetBox | Use a similar object, add it, or select another |
+| An object does not exist in NetBox | Use a similar object, add it, select another, or leave the field blank |
+| Many locations or racks do not exist | Add all of them, or leave the field blank |
+| A column contains other text, such as a remark in the IP address column | Move the text to Comments, or remove it |
+| A rack is in another location than the device | Use the location of the rack, or leave the rack blank |
 | A value is not valid | Use the suggested value or select another |
 | A required value is missing | Set one value for all affected rows, or skip them |
 | Two rows describe the same object | Import only the first row, or allow duplicates where NetBox supports them |
@@ -62,7 +71,7 @@ affects.
 | A description is longer than 200 characters | Move it to Comments or shorten it |
 
 Every correction can be undone. Files with more than 50 rows are checked in the
-background. Correct all problems first, and then select **Check Again**.
+background. This takes about a minute for 500 devices with IP addresses. Correct all problems first, and then select **Check Again**.
 
 Select the pencil at the end of a row to edit its values. Select **Skip Row** to
 leave the row out of the import.
@@ -90,10 +99,16 @@ interfaces and other components. Components are created for new device types onl
 ### IP addresses without a mask
 
 The plugin uses the mask of the smallest prefix that contains the address. If no
-prefix contains it, `/32` is used, or `/128` for IPv6. You can set another mask
-for all of these addresses.
+prefix contains it, `/32` is used, or `/128` for IPv6. The page lists the networks
+without a prefix, and you can set another mask for all of these addresses.
 
 If the cell contains `DHCP`, no address is assigned.
+
+### MAC addresses
+
+All common formats are read, also without separators or without the first zero of
+a part, such as `2:1a:2b:0:1:ef`. If the letter O was entered instead of a zero,
+the correct address is suggested.
 
 ### Devices without a name or rack
 

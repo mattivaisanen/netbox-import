@@ -1,4 +1,6 @@
 """Step 3: the answers to problems."""
+import uuid
+
 from django.contrib import messages
 from django.core.exceptions import ValidationError
 from django.http import Http404
@@ -8,7 +10,7 @@ from django.utils.translation import gettext as _
 from django.utils.translation import ngettext
 from django.views.generic import View
 
-from .. import additions, fixes, inputs
+from .. import additions, bulk, fixes, inputs
 from ..choices import RowStateChoices
 from ..groups import describe
 from ..import_types import SCOPES, get_type
@@ -29,13 +31,37 @@ def rows_of(import_, key):
     return list(import_.rows.filter(problems__contains=[{'key': key}]).values_list('number', flat=True))
 
 
+def planned(import_, info, group):
+    """The additions of this import that the rows of a group could use."""
+    if info.model is None:
+        return []
+    label = info.model._meta.label_lower
+    # A new location or rack belongs to one site. A device type brings its manufacturer along.
+    return [fix for fix in import_.fixes if fix['kind'] == 'add' and fix['type'] == label
+            and (info.name == 'device_type' or list(fix['scope']) == list(group['scope']))]
+
+
+def planned_options(import_, info, group):
+    return [(f'new:{fix["id"]}', _('{name} (new)').format(
+        name=' '.join(filter(None, [fix['to'].get('manufacturer') if info.name == 'device_type' else '',
+                                    fix['to'][info.name]])))) for fix in planned(import_, info, group)]
+
+
 class PanelView(StepMixin, View):
     """The form below a problem: add the missing object, or select another value."""
 
     def get(self, request, pk):
         import_ = self.get_import(request, pk)
         group = find_group(import_, request.GET.get('key', ''))
-        action = 'add' if request.GET.get('action') == 'add' else 'select'
+        action = request.GET.get('action')
+        if action == 'other':
+            # The problem with all its answers, below the list of suggestions.
+            shown = describe(group, get_type(import_.model._meta.label_lower), request.user)
+            template = 'netbox_import/inc/problem.html' if request.htmx else 'netbox_import/panel.html'
+            return render(request, template, {
+                'import': import_, 'group': shown, 'is_other': True, 'steps': steps(import_, 3),
+                'subtitle': subtitle(import_)})
+        action = 'add' if action == 'add' else 'select'
         return self.render(request, import_, group, action)
 
     def render(self, request, import_, group, action, data=None, errors=(), definition=''):
@@ -52,7 +78,8 @@ class PanelView(StepMixin, View):
             # A device type of any manufacturer will do: it brings its manufacturer along.
             scope = record if 'manufacturer' not in record else None
             context['input'] = inputs.build(info, 'value', '', request.user, scope=scope, by_pk=True,
-                                            label=label.format(count=group['rows']), extra=[('', '---------')])
+                                            label=label.format(count=group['rows']),
+                                            extra=[('', '---------'), *planned_options(import_, info, group)])
         else:
             context['inputs'] = self.add_inputs(request, info, group, record, value, data)
             context['is_device_type'] = info.model._meta.label_lower == 'dcim.devicetype'
@@ -64,24 +91,18 @@ class PanelView(StepMixin, View):
         found = []
         in_rack = group['details'].get('in_rack')
         for field in additions.form_fields(info.model):
-            initial, help_text, extra = '', '', []
-            if field.name in ('name', 'model'):
-                initial = value
-            elif field.name in record:
-                initial = record[field.name]
-                if field.name == 'manufacturer' and initial:
+            initial, help_text, extra = additions.initial(field, info.model, value, record), '', []
+            if field.name in record:
+                if field.kind == 'object' and initial:
                     known = {key for key, _label in inputs.options_for(field, request.user) or ()}
                     if initial not in known:
                         extra = [(initial, _('{name} (new)').format(name=initial))]
+                    if initial not in known and field.name == 'manufacturer':
                         help_text = _('This manufacturer does not exist in NetBox and will be added.')
-            elif field.kind == 'choice' and field.name == 'status':
-                initial = 'active'
-            elif field.name == 'u_height' and info.model._meta.label_lower == 'dcim.devicetype' and not in_rack:
-                initial, help_text = '0', _('Set to 0 because none of these rows has a rack position.')
-            elif field.name != 'u_height':
-                default = info.model._meta.get_field(field.name).get_default() if hasattr(
-                    info.model, field.name) and field.kind in ('choice', 'integer', 'decimal') else ''
-                initial = '' if default is None else str(default)
+            elif field.name == 'u_height' and info.model._meta.label_lower == 'dcim.devicetype':
+                # NetBox's default of 1 may be wrong, so the height is asked for when it matters.
+                initial, help_text = ('', '') if in_rack else (
+                    '0', _('Set to 0 because none of these rows has a rack position.'))
             if data is not None:
                 initial = data.get(field.name, '')
             found.append(inputs.build(field, f'data-{field.name}', initial, request.user, required=field.required,
@@ -122,6 +143,10 @@ class FixView(StepMixin, View):
 
     def _use(self, import_, group, info, to, label):
         value = group['details'].get('current') or group['value']
+        if group['field'] == 'device_type' and to.get('manufacturer'):
+            # The model alone does not say what changes when only the manufacturer is different.
+            maker = (group['details'].get('record') or {}).get('manufacturer')
+            value, label = f'{maker} {value}' if maker else value, f'{to["manufacturer"]} {label}'
         text = _('{field} "{value}" is set to {new}').format(field=info.label, value=value, new=label)
         self._fix(import_, group, 'value', text, field=group['field'], value=group['value'], scope=group['scope'],
                   to=to)
@@ -134,6 +159,98 @@ class FixView(StepMixin, View):
         suggestion = group['suggestions'][index]
         self._use(import_, group, info, suggestion['to'], suggestion['label'])
 
+    @staticmethod
+    def _bundle(made, text):
+        """Fixes of one click are listed, and can be undone, as one."""
+        name = uuid.uuid4().hex[:12]
+        for fix in made:
+            fix.update(bundle=name, bundle_text=str(text))
+
+    def fix_suggestions(self, request, import_):
+        """Use the suggestions that were left selected in the list."""
+        wanted = set(request.POST.getlist('use'))
+        import_type = get_type(import_.model._meta.label_lower)
+        groups = [group for group in import_.check_result.get('groups', [])
+                  if group['key'] in wanted and group['suggestions'] and group['field'] in import_type.fields]
+        if not groups:
+            messages.error(request, _('Select at least one correction.'))
+            return redirect('plugins:netbox_import:import_check', pk=import_.pk)
+        for group in groups:
+            suggestion = group['suggestions'][0]
+            self._use(import_, group, import_type.fields[group['field']], suggestion['to'], suggestion['label'])
+        self._bundle(import_.fixes[-len(groups):], ngettext(
+            '{count} suggested correction is applied', '{count} suggested corrections are applied',
+            len(groups)).format(count=len(groups)))
+
+    def _missing(self, request, import_):
+        """The field and the groups of a long list of missing objects."""
+        import_type = get_type(import_.model._meta.label_lower)
+        solved = {fix['key'] for fix in import_.fixes if fix['key']} if not import_.is_checked else set()
+        found = [group for group in import_.check_result.get('groups', []) if group['key'] not in solved]
+        groups = bulk.split(found, import_type, request.user)[1].get(self.argument)
+        if not groups:
+            raise Http404
+        return import_type.fields[self.argument], groups
+
+    def fix_addall(self, request, import_):
+        """Add all missing objects of one type."""
+        info, groups = self._missing(request, import_)
+        made, same = [], []
+        for alike in bulk.distinct(groups).values():
+            first, *others = alike
+            name = first['details'].get('current') or first['value']
+            for group in alike:
+                adds = group is first
+                text = (_('{type} {name} will be added') if adds else _('{type} "{value}" is set to {name}')).format(
+                    type=capfirst(str(info.model._meta.verbose_name)), name=name, value=group['value'])
+                details = {'field': info.name, 'value': group['value'], 'scope': group['scope'],
+                           'to': {info.name: name}}
+                if adds:
+                    details.update(type=info.model._meta.label_lower, data=bulk.new_object(info, first), yaml='')
+                (made if adds else same).append(fixes.make(
+                    'add' if adds else 'value', key=group['key'], text=text, rows=group['rows'], **details))
+        failed = additions.try_all(import_.fixes, made, request)
+        if failed:
+            messages.warning(request, ngettext(
+                '{count} object cannot be added: {error}', '{count} objects cannot be added. The first error: {error}',
+                len(failed)).format(count=len(failed), error=next(iter(failed.values()))[:300]))
+            made = [fix for fix in made if fix['id'] not in failed]
+            names = {(tuple(fix['scope']), fix['to'][info.name]) for fix in made}
+            same = [fix for fix in same if (tuple(fix['scope']), fix['to'][info.name]) in names]
+        self._bundle(made + same, _('{count} {type} will be added').format(
+            count=len(made), type=info.model._meta.verbose_name_plural))
+        import_.fixes = import_.fixes + made + same
+
+    def fix_blankall(self, request, import_):
+        """Leave the field blank in all rows with a missing object."""
+        info, groups = self._missing(request, import_)
+        keys = {group['key'] for group in groups}
+        numbers = [number for number, problems in import_.rows.values_list('number', 'problems')
+                   if any(item['key'] in keys for item in problems)]
+        import_.fixes = import_.fixes + [fixes.make('clear', field=info.name, text=_without(numbers, info))]
+        import_.fixes[-1]['rows'] = numbers
+
+    def fix_remark(self, request, import_):
+        """What to do with remarks in a column for something else."""
+        group, info = self._group(request, import_)
+        texts = {
+            'comments': _('Other text in {field} is moved to Comments'), 'blank': _('Other text in {field} is removed'),
+            'keep': _('Text in {field} is kept'),
+        }
+        if self.argument not in texts or info is None or group['kind'] not in ('remark', 'missing'):
+            raise Http404
+        text = texts[self.argument].format(field=info.label)
+        found = group['details'].get('texts', [])
+        if group['kind'] == 'missing':
+            # A name that is not one, such as the rack "ceiling".
+            found = [group['value']]
+            text = _('{field} "{value}" is moved to Comments').format(field=info.label, value=group['value'])
+        self._fix(import_, group, 'remark', text, field=group['field'], values=found, how=self.argument)
+
+    def fix_racklocation(self, request, import_):
+        group, _info = self._group(request, import_)
+        self._fix(import_, group, 'rack_location', _('Devices in a rack use the location of the rack'))
+
     def fix_select(self, request, import_):
         group, info = self._group(request, import_)
         value = request.POST.get('value', '').strip()
@@ -143,6 +260,10 @@ class FixView(StepMixin, View):
         if info.model is None:
             self._use(import_, group, info, {info.name: value}, dict(info.choices).get(value, value))
             return
+        for fix in planned(import_, info, group):
+            if value == f'new:{fix["id"]}':
+                self._use(import_, group, info, dict(fix['to']), fix['to'][info.name])
+                return
         queryset = info.model.objects.all()
         if hasattr(queryset, 'restrict'):
             queryset = queryset.restrict(request.user, 'view')
@@ -231,9 +352,7 @@ class FixView(StepMixin, View):
         numbers = rows_of(import_, group['key'])
         if group['kind'] == 'duplicate':
             numbers = numbers[1:]
-        text = ngettext('Row {numbers} is imported without {field}', 'Rows {numbers} are imported without {field}',
-                        len(numbers)).format(numbers=_listed(numbers), field=str(info.label))
-        self._fix(import_, group, 'clear', text, field=group['field'])
+        self._fix(import_, group, 'clear', _without(numbers, info), field=group['field'])
         import_.fixes[-1]['rows'] = numbers
 
     def fix_allow(self, request, import_):
@@ -262,7 +381,8 @@ class FixView(StepMixin, View):
             rows=import_.check_result.get('notes', {}).get(SINGLE_HOST, 0), ipv4=length)]
 
     def fix_undo(self, request, import_):
-        import_.fixes = [fix for fix in import_.fixes if fix['id'] != request.POST.get('id')]
+        name = request.POST.get('id')
+        import_.fixes = [fix for fix in import_.fixes if name not in (fix['id'], fix.get('bundle'))]
 
     def fix_check(self, request, import_):
         return check(import_, request)
@@ -272,6 +392,11 @@ def _listed(numbers):
     text = ', '.join(map(str, numbers[:10]))
     return text if len(numbers) <= 10 else _('{numbers} and {count} more').format(
         numbers=text, count=len(numbers) - 10)
+
+
+def _without(numbers, info):
+    return ngettext('Row {numbers} is imported without {field}', 'Rows {numbers} are imported without {field}',
+                    len(numbers)).format(numbers=_listed(numbers), field=str(info.label))
 
 
 def _skipped_text(numbers):

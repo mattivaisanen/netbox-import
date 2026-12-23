@@ -14,7 +14,8 @@ How the plugin works and why, for anyone changing it.
 4. `rowdata.py` builds the values of a row: cells, edits, values for every row,
    fixes, defaults. Reading numbers, dates and addresses comes last.
 5. `runner.py` saves the rows, each in its own savepoint.
-6. `groups.py` turns the errors into groups of equal problems.
+6. `groups.py` turns the errors into groups of equal problems. `bulk.py` puts long
+   lists of suggestions and missing objects behind one button.
 
 ## A check is a rehearsal
 

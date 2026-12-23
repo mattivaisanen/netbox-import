@@ -127,6 +127,11 @@ def suggest(import_type, headers, rows, user, saved=None):
     result = [{'field': '', 'state': IGNORED} for _header in headers]
     names = _names(import_type)
     simple = [words.simplify(re.sub(r' \(\d+\)$', '', header)) for header in headers]
+    # "Notes 2" is one more column for comments. Other fields can have one column only.
+    for index, name in enumerate(simple):
+        base = name.rstrip('0123456789')
+        if name not in names and names.get(base) == ['comments']:
+            simple[index] = base
     if saved is not None:
         for index, header in enumerate(headers):
             name = saved.columns.get(header, '')

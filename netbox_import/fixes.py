@@ -3,7 +3,7 @@ Fixes made in Check Rows.
 
 A fix answers a whole group of problems. Fixes are kept as a list on the
 import and are applied to the rows again at every check, so each one can be
-taken back alone. Kinds:
+taken back alone. Fixes made with one click share a `bundle` and are listed as one. Kinds:
 
 - value:   a value in the file means something else. {field, value, scope, to: {field: text}}
 - add:     a missing object is created with the import. As value, with {type, data, yaml}
@@ -13,6 +13,8 @@ taken back alone. Kinds:
 - allow:   the same serial number twice is right. {}
 - order:   how to read dates such as 03/04/2026. {order}
 - long:    what to do with a description that is too long. {field, how}
+- remark:  remarks in the wrong column. {field, values, how: comments, blank or keep}
+- rack_location: use the location that the rack has in NetBox. {}
 - mask:    the mask of addresses without one and without a prefix. {ipv4, ipv6}
 """
 import uuid
@@ -33,6 +35,9 @@ class Fixes:
         self.defaults, self.long, self.clear = {}, {}, {}
         self.skipped, self.allowed = set(), set()
         self.order, self.masks = None, {}
+        #: {(field, text): what to do with it}
+        self.remarks = {}
+        self.rack_location = False
         self.additions = []
         for fix in fixes:
             kind = fix['kind']
@@ -52,6 +57,10 @@ class Fixes:
                 self.order = fix['order']
             elif kind == 'long':
                 self.long[fix['field']] = fix['how']
+            elif kind == 'remark':
+                self.remarks.update({(fix['field'], text): fix['how'] for text in fix['values']})
+            elif kind == 'rack_location':
+                self.rack_location = True
             elif kind == 'mask':
                 self.masks.update({4: fix.get('ipv4'), 6: fix.get('ipv6')})
 

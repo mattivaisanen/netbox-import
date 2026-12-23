@@ -14,6 +14,8 @@ New:
   Finnish and NetBox's own languages.
 - All rows are checked before anything is saved. A problem that affects many rows
   is shown once and corrected once.
+- Suggested corrections are confirmed in one list, and missing locations are added
+  together. Remarks in the wrong column can be moved to Comments.
 - Missing sites, roles, device types and similar can be added with the import.
 - A device or virtual machine can get its management interface, IP address and
   MAC address from the same row.

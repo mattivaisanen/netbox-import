@@ -125,10 +125,60 @@ def to_parts(text):
 
 
 def to_mac(text):
-    digits = re.sub(r'[^0-9A-Fa-f]', '', text)
-    if len(digits) != 12 or re.search(r'[^0-9A-Fa-f:.\-\s]', text):
+    """AA:BB:CC:DD:EE:FF from the usual ways to write a MAC address."""
+    cleaned = re.sub(r'^\s*(mac\b[\s:]*|0x)', '', text, flags=re.IGNORECASE).strip()
+    parts = re.split(r'[:.;,\-\s]+', cleaned)
+    if len(parts) == 6:
+        # Some systems leave out the first zero of a part: 2:1a:2b:0:1:ef.
+        parts = [part.zfill(2) for part in parts]
+    digits = ''.join(parts)
+    if not re.fullmatch(r'[0-9A-Fa-f]{12}', digits):
         raise ValueProblem(_('"{value}" is not a valid MAC address.').format(value=text))
     return ':'.join(digits[i:i + 2] for i in range(0, 12, 2)).upper()
+
+
+def likely_mac(text):
+    """The MAC address that was probably meant when the letters O and I stand for 0 and 1, or None."""
+    changed = text.upper().replace('O', '0').replace('I', '1').replace('L', '1')
+    try:
+        return to_mac(changed)
+    except ValueProblem:
+        return None
+
+
+#: A MAC address inside a longer text.
+_MAC = re.compile(
+    r'(?<![0-9A-Z])(?:(?:[0-9A-F]{1,2}[:-]){5}[0-9A-F]{1,2}|(?:[0-9A-F]{4}[.:-]){2}[0-9A-F]{4}'
+    r'|[0-9A-F]{6}-[0-9A-F]{6}|[0-9A-F]{12})(?![0-9A-Z])', re.IGNORECASE)
+
+
+def split_remark(info, text):
+    """
+    (value, remark) for a cell with a remark in the wrong column, such as "ask
+    reception" as an IP address. The value is blank when there is only a remark.
+    None when the text is a real value, or a value with an error in it.
+    """
+    if info.kind == 'mac':
+        match = _MAC.search(text)
+        value = match.group() if match else ''
+        rest = text.replace(value, ' ') if value else text
+        # Words, not a MAC address with a wrong character.
+        is_remark = value or len(re.findall(r'\d', text)) < 4 and not re.search(r'[0-9A-F]{2}[:-]', text, re.IGNORECASE)
+    elif info.kind == 'address':
+        parts = text.split()
+        good = [part for part in parts if is_address(part.strip(',;()'))]
+        value, rest = ' '.join(part.strip(',;()') for part in good), ' '.join(p for p in parts if p not in good)
+        is_remark = not re.search(r'\d[.:/]\d', rest)
+    elif info.kind in ('integer', 'decimal') or info.name in ('serial', 'asset_tag'):
+        value, rest = '', text
+        is_remark = not re.search(r'\d', text)
+    elif info.kind in ('choice', 'object'):
+        value, rest = '', text
+        is_remark = len(text.split()) >= 3 and not re.search(r'\d', text)
+    else:
+        return None
+    rest = rest.strip(' ,;-()')
+    return (value, rest) if is_remark and rest else None
 
 
 def split_addresses(text):

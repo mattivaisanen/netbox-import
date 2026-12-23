@@ -4,10 +4,13 @@ Objects that a file needs and NetBox does not have: sites, roles, device types.
 They are described in Check Rows and saved together with the import. The form
 is NetBox's import form for that type, cut down to what must be answered.
 """
+from contextlib import contextmanager
+
 import yaml
 from django.core.exceptions import FieldDoesNotExist, ValidationError
 from django.utils.translation import gettext as _
 
+from netbox.choices import ColorChoices
 from utilities.exceptions import AbortRequest
 from utilities.forms.utils import restrict_form_fields
 
@@ -16,7 +19,7 @@ from .import_types import get_type
 from .rowdata import add_slug
 
 #: Asked for in addition to the required fields.
-EXTRA_FIELDS = {'dcim.devicetype': ('u_height',), 'dcim.rack': ('u_height',), 'dcim.devicerole': ('color',)}
+EXTRA_FIELDS = {'dcim.devicetype': ('u_height',), 'dcim.rack': ('location', 'u_height'), 'dcim.devicerole': ('color',)}
 #: Filled in without asking.
 QUIET_FIELDS = ('slug',)
 
@@ -32,6 +35,32 @@ def form_fields(model):
     extra = EXTRA_FIELDS.get(import_type.label, ())
     return [info for name, info in import_type.fields.items()
             if name not in QUIET_FIELDS and (info.required or name in extra)]
+
+
+def initial(info, model, value, record):
+    """What the Add form has in a field before anything is entered: from the row, or NetBox's own default."""
+    if info.name in ('name', 'model'):
+        return value
+    if info.name in record:
+        return record[info.name]
+    if info.kind == 'choice' and info.name == 'status':
+        return 'active'
+    if info.name == 'color':
+        return ColorChoices.COLOR_GREY
+    if hasattr(model, info.name) and info.kind in ('choice', 'integer', 'decimal'):
+        default = model._meta.get_field(info.name).get_default()
+        return '' if default is None else str(default)
+    return ''
+
+
+def complete_data(model, value, record):
+    """The data for a new object when nothing has to be asked, or None."""
+    data = {}
+    for info in form_fields(model):
+        data[info.name] = initial(info, model, value, record)
+        if info.required and not data[info.name]:
+            return None
+    return data
 
 
 def read_definition(text):
@@ -56,11 +85,17 @@ def _create_one(fix, request):
     require(request.user, import_type.model(), 'add')
     add_slug(record, import_type.fields)
     for name, info in import_type.fields.items():
-        if info.kind == 'boolean' and name not in record and not name.startswith('cf_'):
-            try:
-                record[name] = 'true' if import_type.model._meta.get_field(name).default is True else ''
-            except FieldDoesNotExist:
-                pass  # only part of the form
+        if name in record or name.startswith('cf_') or info.kind not in ('boolean', 'choice', 'integer', 'decimal'):
+            continue
+        try:
+            field = import_type.model._meta.get_field(name)
+        except FieldDoesNotExist:
+            continue  # only part of the form
+        # NetBox's form does not use its own defaults for some fields, such as the width of a rack.
+        if info.kind == 'boolean':
+            record[name] = 'true' if field.default is True else ''
+        elif field.has_default() and field.default is not None and not callable(field.default):
+            record[name] = str(field.default)
     form = view.model_form(data=record)
     restrict_form_fields(form, request.user)
     if not form.is_valid():
@@ -108,6 +143,22 @@ def used_by(wanted, built):
 
 def try_out(all_fixes, fix, request):
     """Save an addition and roll it back again. Raises ValidationError when it would fail."""
+    with _rehearsal():
+        create(all_fixes, request)
+        _create_one(fix, request)
+
+
+def try_all(all_fixes, made, request):
+    """Try many additions at once. Returns {id: error} of those that would fail."""
+    with _rehearsal():
+        create(all_fixes, request)
+        failed = create(made, request)
+    return failed
+
+
+@contextmanager
+def _rehearsal():
+    """Nothing that is saved inside is kept, and no event is sent."""
     from django.db import transaction
 
     from netbox.context import events_queue
@@ -116,8 +167,7 @@ def try_out(all_fixes, fix, request):
     before = dict(queue or {})
     try:
         with transaction.atomic():
-            create(all_fixes, request)
-            _create_one(fix, request)
+            yield
             raise _Undo()
     except _Undo:
         pass

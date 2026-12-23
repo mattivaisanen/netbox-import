@@ -43,6 +43,9 @@ class Groups:
                 'rows': 0, 'numbers': [], 'suggestions': self._suggest(problem),
             }
         group['rows'] += 1
+        if problem.kind == 'remark':
+            texts = group['details'].setdefault('texts', [])
+            texts.extend(text for text in problem.details['texts'] if text not in texts)
         if len(group['numbers']) < 10:
             group['numbers'].append(data.row.number)
         if problem.kind == 'missing' and problem.field == 'device_type' and data.record.get('position'):
@@ -69,6 +72,8 @@ class Groups:
             return [{'label': dict(info.choices)[default], 'to': {info.name: default}}] if default else []
         if problem.kind == 'missing':
             return self._suggest_objects(info, problem)
+        if problem.kind == 'value' and info.kind == 'mac' and (mac := values.likely_mac(problem.value)):
+            return [{'label': mac, 'to': {info.name: mac}}]
         return []
 
     def _default(self, info):
@@ -118,7 +123,8 @@ def describe(group, import_type, user):
     kind = group['kind']
     shown = {
         **group, 'label': label, 'title': group['message'] or _('This row cannot be saved'), 'text': rows,
-        'can_add': False, 'can_select': False, 'can_set': False, 'can_edit': count == 1, 'can_skip': True,
+        'can_add': False, 'can_blank': False, 'can_select': False, 'can_set': False,
+        'can_edit': count == 1, 'can_skip': True,
         'suggestions': group['suggestions'], 'number': group['numbers'][0] if group['numbers'] else None,
     }
     suggestion = group['suggestions'][0]['label'] if group['suggestions'] else ''
@@ -136,6 +142,12 @@ def describe(group, import_type, user):
         shown['can_add'] = info.kind == 'object' and can_add(user, info.model)
         if info.kind == 'object' and not shown['can_add']:
             shown['text'] += ' ' + _('You do not have permission to add it.')
+        if group['field'] == 'device_type':
+            maker = details.get('record', {}).get('manufacturer')
+            shown['text'] += ' ' + (_('Manufacturer: {name}.').format(name=maker) if maker
+                                    else _('The manufacturer is missing.'))
+        shown['can_blank'] = not info.required and not suggestion
+        shown['can_move'] = shown['can_blank'] and info.kind == 'object' and 'comments' in import_type.fields
         shown.update(can_select=True, add_label=str(name).title(), can_edit=False, can_skip=False)
     elif kind == 'choice':
         shown['title'] = _('"{value}" is not a valid {field}').format(value=value, field=label.lower())
@@ -158,7 +170,7 @@ def describe(group, import_type, user):
         if len(details.get('numbers', [])) == 2:
             shown['title'] = _('{field} {value} appears twice in the file').format(field=label, value=value)
         shown.update(is_duplicate=True, can_edit=False, can_skip=False,
-                     can_clear=group['field'] == 'mgmt_ip', can_allow=group['field'] == 'serial')
+                     can_clear=group['field'] in ('mgmt_ip', 'mgmt_mac'), can_allow=group['field'] == 'serial')
     elif kind == 'taken':
         shown['title'] = group['message']
         shown.update(can_clear=True, can_edit=count == 1)
@@ -170,6 +182,21 @@ def describe(group, import_type, user):
     elif kind == 'several':
         shown['title'] = _('Multiple objects in NetBox match {value}').format(value=value)
         shown['text'] = rows + ' ' + _('Add a column that identifies the correct object, for example the site.')
+    elif kind == 'remark':
+        shown['title'] = ngettext('{field} contains other text in {count} row',
+                                  '{field} contains other text in {count} rows', count).format(field=label, count=count)
+        texts = details.get('texts', [])
+        shown['text'] = _('For example: {texts}.').format(texts=', '.join(f'"{text[:60]}"' for text in texts[:4]))
+        shown.update(is_remark=True, can_edit=count == 1, can_skip=False, has_comments='comments' in import_type.fields,
+                     can_keep=group['field'] in ('serial', 'asset_tag'))
+    elif kind == 'rack_location':
+        shown['title'] = ngettext('{count} row has a rack that is not in its location',
+                                  '{count} rows have a rack that is not in their location', count).format(count=count)
+        shown['text'] = _('NetBox requires a device and its rack to have the same location. For example, rack {rack} '
+                          'has {place} in NetBox, and the file has location {location}.').format(
+            rack=details.get('rack'), location=details.get('location'),
+            place=_('location {name}').format(name=details['place']) if details.get('place') else _('no location'))
+        shown.update(is_rack_location=True, can_edit=count == 1, can_skip=False)
     elif kind == 'date_order':
         shown['title'] = _('The date format in {field} is ambiguous').format(field=label)
         shown['text'] = rows + ' ' + _('For example, 03/04/2026 can mean April 3 or March 4.')

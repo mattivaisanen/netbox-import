@@ -21,6 +21,9 @@ without reformatting them first.
   affects many rows is shown once and corrected once.
 - **Suggests corrections**, such as a similar name, an equivalent status or an
   available rack unit. Nothing is changed until you confirm.
+- **Handles untidy lists.** Different spellings are corrected together, remarks in
+  the wrong column are moved to Comments, and MAC addresses are read in all
+  common formats.
 - **Creates missing objects**, such as sites, roles, manufacturers and device
   types, as part of the import.
 - **Updates existing objects.** Old and new values are shown first. Blank cells

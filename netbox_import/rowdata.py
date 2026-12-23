@@ -42,6 +42,8 @@ class RowData:
     filled_face: bool = False
     #: Fields that were blank and got the value given for all rows without one.
     defaulted: set = dataclasses.field(default_factory=set)
+    #: Fields with a text that looks like a remark, but was confirmed as the value.
+    kept: set = dataclasses.field(default_factory=set)
     #: {field: short remark for the list of rows}
     notes: dict = dataclasses.field(default_factory=dict)
     problems: list = dataclasses.field(default_factory=list)
@@ -57,6 +59,11 @@ class RowData:
 
     def problem_fields(self):
         return {problem.field for problem in self.problems}
+
+
+def remark_problem(name, text):
+    """A remark in a column for something else. All remarks of a column are one problem."""
+    return Problem('remark', name, details={'texts': [text]})
 
 
 def ordered(names):
@@ -78,6 +85,8 @@ class RowBuilder:
         self.cell_notes = import_.options.get('cell_note_texts', {}) if import_.options.get('cell_notes') else {}
         self.columns = [(index, name) for index, name in enumerate(self.options.get('columns', []))
                         if name in import_type.fields]
+        #: {field: name of its column in the file}
+        self.names = {name: self.headers[index] for index, name in self.columns if index < len(self.headers)}
         comment_columns = [index for index, name in self.columns if name == 'comments']
         #: Comments get the column's name in front, unless the only column is one for comments anyway.
         self.label_comments = len(comment_columns) > 1 or any(
@@ -87,6 +96,7 @@ class RowBuilder:
         data = RowData(row)
         self._read_cells(data)
         self._read_edits(data)
+        self._move_remarks(data)
         self._fill(data, self.options.get('constants', {}))
         self._apply_fixes(data)
         filled = set(data.record)
@@ -100,6 +110,10 @@ class RowBuilder:
                 data.record.pop(name, None)
                 data.original.pop(name, None)
                 data.problems = [problem for problem in data.problems if problem.field != name]
+                if name == 'rack':
+                    # A rack unit means nothing without its rack.
+                    for other in ('position', 'face'):
+                        data.record.pop(other, None)
                 if name == 'mgmt_ip':
                     data.addresses = []
         return data
@@ -128,6 +142,26 @@ class RowBuilder:
                 data.original.pop(name, None)
                 if text:
                     data.original[name] = text
+
+    def _move_remarks(self, data):
+        """Take remarks out of the columns that they do not belong to."""
+        for name, text in list(data.original.items()):
+            how = self.fixes.remarks.get((name, text))
+            if how is None:
+                continue
+            if how == 'keep':
+                data.kept.add(name)
+                continue
+            value, remark = values.split_remark(self.type.fields[name], text) or ('', text)
+            if value:
+                data.original[name] = value
+            else:
+                del data.original[name]
+                if name == 'rack':
+                    data.original.pop('position', None)  # means nothing without a rack
+                    data.original.pop('face', None)
+            if how == 'comments' and not any(remark in comment for comment in data.comments):
+                data.comments.append(f'{self.names.get(name) or self.type.fields[name].label}: {remark}')
 
     def _fill(self, data, source):
         """Values for fields that are still blank."""
@@ -170,6 +204,11 @@ class RowBuilder:
     def _convert(self, data, name):
         info = self.type.fields[name]
         text = data.record[name]
+        if (info.kind in ('mac', 'address', 'integer', 'decimal') or name in ('serial', 'asset_tag')) and \
+                name not in data.kept and not self._is_readable(info, text) and values.split_remark(info, text):
+            del data.record[name]
+            data.problems.append(remark_problem(name, data.original.get(name, text)))
+            return
         try:
             if info.kind == 'boolean':
                 data.record[name] = values.to_boolean(text)
@@ -195,6 +234,20 @@ class RowBuilder:
             # Dates are one question for the whole file. Other values are one per value.
             value = '' if exc.kind == 'date_order' else text
             data.problems.append(Problem(exc.kind, name, value, message='' if exc.kind == 'date_order' else str(exc)))
+
+    @staticmethod
+    def _is_readable(info, text):
+        """True for a value that needs no closer look. The word DHCP is one too."""
+        try:
+            if info.kind == 'mac':
+                values.to_mac(text)
+            elif info.kind == 'address':
+                values.split_addresses(text)
+            else:
+                return False
+        except ValueProblem:
+            return False
+        return True
 
     def _address(self, data, name, text):
         addresses, data.dhcp = values.split_addresses(text)

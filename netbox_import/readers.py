@@ -34,12 +34,18 @@ class ReadError(Exception):
     """The file cannot be read. The message is for the user."""
 
 
+#: Characters without a width. They come along when text is copied from web pages and system windows.
+INVISIBLE = re.compile('[\u200b\u200e\u200f\u202a-\u202e\u2060\ufeff]')
+#: A list with at least this many cells in a usual row has headings where only one cell is filled.
+MANY_CELLS = 4
+
+
 def new_sheet(name, rows, **notes):
     """
     A sheet as it is stored: its rows, the row with the column names (from 1)
     and what the user should know about it.
     """
-    rows = [[str(cell).strip() for cell in row[:MAX_COLUMNS]] for row in rows]
+    rows = [[INVISIBLE.sub('', str(cell)).strip() for cell in row[:MAX_COLUMNS]] for row in rows]
     # Spreadsheets often have formatted but unused rows and columns at the end.
     while rows and not any(rows[-1]):
         rows.pop()
@@ -286,7 +292,7 @@ def _record_text(value):
 def split_sheet(sheet, header_row):
     """
     (column names, [(row number, cells)], numbers of the rows left out).
-    Rows without content and rows with totals are left out.
+    Rows without content, totals and headings between the rows are left out.
     """
     rows = sheet['rows']
     seen, headers = {}, []
@@ -295,11 +301,15 @@ def split_sheet(sheet, header_row):
         seen[name] = seen.get(name, 0) + 1
         headers.append(name if seen[name] == 1 else f'{name} ({seen[name]})')
     data, left_out = [], []
+    sizes = sorted(sum(map(bool, cells)) for cells in rows[header_row:] if any(cells))
+    has_headings = bool(sizes) and sizes[len(sizes) // 2] >= MANY_CELLS
     for number, cells in enumerate(rows[header_row:], start=header_row + 1):
         filled = [cell for cell in cells if cell]
         if not filled:
             continue
         if len(filled) <= 3 and len(cells) > 3 and filled[0].casefold().rstrip(':') in words.TOTALS:
+            left_out.append(number)
+        elif len(filled) == 1 and has_headings:
             left_out.append(number)
         elif cells == rows[header_row - 1]:
             left_out.append(number)  # the column names again, as printed lists have on every page

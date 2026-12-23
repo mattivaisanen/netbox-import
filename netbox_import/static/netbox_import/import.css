@@ -11,6 +11,8 @@
 .nbi-beside { min-height: calc(2em * var(--tblr-body-line-height)); }
 .nbi-select { min-width: 12rem; }
 .nbi-table td { vertical-align: middle; }
+/* Long lists inside a problem scroll, so that the next problem stays in reach. */
+.nbi-list { max-height: 24rem; overflow: auto; }
 .nbi-cell { max-width: 20rem; overflow-wrap: break-word; }
 .nbi-column { min-width: 14rem; }
 .nbi-table, .object-list { position: relative; } /* keeps labels for screen readers inside a table that scrolls */

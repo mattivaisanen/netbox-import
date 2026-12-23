@@ -8,7 +8,7 @@ from django.urls import reverse
 from openpyxl import Workbook, load_workbook
 
 from core.models import ObjectChange
-from dcim.models import Device, DeviceRole, DeviceType, Interface, Manufacturer, Site
+from dcim.models import Device, DeviceRole, DeviceType, Interface, MACAddress, Manufacturer, Rack, Site
 from ipam.models import IPAddress, Prefix
 from users.models import ObjectPermission, User
 
@@ -90,10 +90,9 @@ class FlowTest(ImportTestCase):
         self.assertEqual(import_.status, 'partial')
 
         self.assertEqual(self.client.get(self.page('import_row', import_, number=3)).status_code, 200)
-        groups = self.client.get(self.page('import_check', import_)).context['groups']
-        self.assertEqual({group['suggestions'][0]['label'] for group in groups}, {'Birch Hall', 'Active'})
-        for group in groups:
-            self.fix(import_, 'suggestion:0', group['key'])
+        found = self.client.get(self.page('import_check', import_)).context['suggested']
+        self.assertEqual({item['new'] for item in found}, {'Birch Hall', 'Active'})
+        self.fix(import_, 'suggestions', use=[item['key'] for item in found])
         self.import_rows(import_)
         self.assertEqual(str(Device.objects.get(name='sw-2').primary_ip4), '198.51.100.9/32')
         self.assertEqual(import_.status, 'imported')
@@ -233,6 +232,53 @@ class ReplaceTest(ImportTestCase):
 
 
 class PermissionTest(ImportTestCase):
+    def test_messy_list(self):
+        """Remarks in wrong columns, other spellings, headings and unknown rooms: few answers for many rows."""
+        head = ['Nr', 'Building', 'Room', 'Hostname', 'Type', 'Manufacturer', 'Model', 'S/N', 'MAC', 'IP',
+                'State', 'Notes']
+        macs = ['2:1a:2b:0:1:1', '021a.2b00.0102', 'MAC: 02-1A-2B-00-01-03', '02:1A:2B:00:01:04 (wifi)',
+                'O2:1A:2B:00:01:05', 'not readable', None]
+        rows = [[number, 'Birch Hall', f'{number}01', f'sw-{number}', 'Access', 'Acme', 'Switch 24', f'S{number}', mac,
+                 f'192.0.2.{number}', state, None]
+                for number, (mac, state) in enumerate(zip(macs, ['OK', 'ok', 'in use', *['active'] * 4]), start=1)]
+        rows[4][6] = 'Switch 42'  # looks like Switch 24, but is another model
+        rows[5][7], rows[5][9], rows[6][9] = 'see photo', 'ask reception', '192.0.2.7 (old)'
+        import_, page = self.check(['BIRCH HALL'], *rows, headers=head, label='dcim.device')
+        self.assertEqual(import_.rows.count(), 7)  # without the heading
+        self.assertEqual({item['new'] for item in page.context['suggested']}, {'Active', '02:1A:2B:00:01:05'})
+        self.assertEqual([item['count'] for item in page.context['missing']], [7])
+        self.fix(import_, 'suggestions', use=[item['key'] for item in page.context['suggested']])
+        self.fix(import_, 'addall:location')
+        for group in self.client.get(self.page('import_check', import_)).context['groups']:
+            self.fix(import_, 'suggestion:0' if group['field'] == 'device_type' else 'remark:comments', group['key'])
+        self.import_rows(import_)
+        self.assertEqual(import_.status, 'imported')
+        self.assertEqual(
+            sorted(str(mac.mac_address)[-2:] for mac in MACAddress.objects.all()), ['01', '02', '03', '04', '05'])
+        device = Device.objects.get(name='sw-6')
+        self.assertEqual((device.serial, device.primary_ip4, device.location.name), ('', None, '601'))
+        for text in ('S/N: see photo', 'MAC: not readable', 'IP: ask reception'):
+            self.assertIn(text, device.comments)
+        self.assertEqual(str(Device.objects.get(name='sw-7').primary_ip4), '192.0.2.7/25')
+
+    def test_rack_in_another_location(self):
+        """NetBox wants a device where its rack is. The user decides which of the two is right."""
+        Rack.objects.create(name='A1', site=self.site)
+        head = ['Name', 'Site', 'Room', 'Rack', 'U', 'Face', 'Manufacturer', 'Model', 'Role', 'Status']
+        row = ['sw-1', 'Birch Hall', '101', 'A1', '4', 'Front', 'Acme', 'Switch 24', 'Access', 'active']
+        import_, page = self.check(row, ['sw-2', *row[1:3], 'B7', *row[4:]], headers=head)
+        groups = {group['kind']: group for group in page.context['groups']}
+        self.fix(import_, 'racklocation', groups['rack_location']['key'])
+        # A new rack comes with its location.
+        for name in ('location', 'rack'):
+            groups = self.client.get(self.page('import_check', import_)).context['groups']
+            group = next(group for group in groups if group['field'] == name)
+            form = self.client.get(self.page('import_panel', import_), {'key': group['key'], 'action': 'add'}).context
+            self.fix(import_, 'add', group['key'], **{item['name']: item['value'] for item in form['inputs']})
+        self.import_rows(import_)
+        self.assertIsNone(Device.objects.get(name='sw-1').location)
+        self.assertEqual(Device.objects.get(name='sw-2').rack.location.name, '101')
+
     def test_limited_user(self):
         admin_import, _page = self.check(['sw-9', 'Birch Hall', 'Acme', 'Switch 24', 'Access', 'active', None, None])
         user = User.objects.create_user('limited')

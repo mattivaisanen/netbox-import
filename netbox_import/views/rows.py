@@ -7,7 +7,7 @@ from django.utils.translation import gettext as _
 from django.utils.translation import ngettext
 from django.views.generic import View
 
-from .. import approvals, exports, inputs
+from .. import approvals, bulk, exports, inputs
 from ..choices import RowStateChoices
 from ..groups import describe
 from ..import_types import get_type
@@ -46,7 +46,8 @@ class CheckView(StepMixin, View):
         result = import_.check_result
         solved = {fix['key'] for fix in import_.fixes if fix['key']} if not import_.is_checked else set()
         found = [group for group in result.get('groups', []) if group['key'] not in solved]
-        shown = found if request.GET.get('all') else found[:MAX_GROUPS]
+        suggested, missing, single = bulk.split(found, import_type, request.user)
+        shown = single if request.GET.get('all') else single[:MAX_GROUPS]
         groups = [describe(group, import_type, request.user) for group in shown]
         for group in groups:
             if group['can_set']:
@@ -83,8 +84,13 @@ class CheckView(StepMixin, View):
         new, change = counts.get(RowStateChoices.NEW, 0), counts.get(RowStateChoices.CHANGE, 0)
         return {
             'import': import_, 'subtitle': subtitle(import_), 'steps': steps(import_, 3), 'type': import_type,
-            'groups': groups, 'group_count': len(found), 'fixes': list(reversed(import_.fixes)),
+            'groups': groups, 'single_count': len(single), 'has_problems': bool(found),
+            'group_count': len(single) + len(suggested) + len(missing),
+            'suggested': [bulk.describe_suggestion(group, import_type) for group in suggested],
+            'missing': [bulk.describe_missing(field, items, import_type) for field, items in missing.items()],
+            'fixes': bulk.bundles(import_.fixes),
             'notes': describe_notes(import_, import_type),
+            'no_prefix': ', '.join(result.get('no_prefix', {})),
             'mask_count': result.get('notes', {}).get(SINGLE_HOST, 0), 'mask_lengths': range(8, 33),
             'tabs': labels, 'state': state, 'shown_group': shown_group, 'page': page,
             'page_numbers': list(page.paginator.get_elided_page_range(page.number, on_each_side=2, on_ends=1)),
@@ -158,7 +164,7 @@ def describe_notes(import_, import_type):
     if numbers := sheet.get('left_out'):
         found.append((
             ngettext('{count} row was left out', '{count} rows were left out', len(numbers)).format(count=len(numbers)),
-            _('Rows with totals or repeated column names: {numbers}.').format(
+            _('Rows with totals, headings or repeated column names: {numbers}.').format(
                 numbers=', '.join(map(str, numbers[:20])))))
     if count := sheet.get('hidden'):
         found.append((
