@@ -9,12 +9,24 @@ from django.urls import reverse
 from openpyxl import Workbook, load_workbook
 
 from core.models import ObjectChange
-from dcim.models import Device, DeviceRole, DeviceType, Interface, MACAddress, Manufacturer, Rack, Site
+from dcim.models import (
+    ConsolePortTemplate,
+    Device,
+    DeviceRole,
+    DeviceType,
+    Interface,
+    InterfaceTemplate,
+    MACAddress,
+    Manufacturer,
+    Rack,
+    Site,
+)
 from extras.models import CachedValue
 from ipam.models import IPAddress, Prefix
 from users.models import ObjectPermission, User
 
 from ..models import Import, SavedMatch
+from ..runner import Runner
 
 HEADERS = ['Name', 'Site', 'Manufacturer', 'Model', 'Role', 'Status', 'IP', 'Notes']
 
@@ -192,6 +204,27 @@ class FlowTest(ImportTestCase):
         address.refresh_from_db()
         self.assertEqual(address.assigned_object, interface)
 
+    def test_another_user_is_faster(self):
+        """A name and an address that somebody else adds while the import is running."""
+        import_, _page = self.check(*(
+            [f'sw-{number}', 'Birch Hall', 'Acme', 'Switch 24', 'Access', 'active', f'192.0.2.{number}', None]
+            for number in (1, 2, 3)))
+        save_row, first = Runner._row, import_.rows.first()
+
+        def slow_row(runner, data):
+            save_row(runner, data)
+            if data.row == first:
+                self.device('sw-2', serial='B-77')
+                port = Interface.objects.create(device=self.device('owner'), name='eth0', type='other')
+                IPAddress.objects.create(address='192.0.2.3/25', assigned_object=port)
+
+        with mock.patch.object(Runner, '_row', slow_row):
+            self.import_rows(import_)
+        self.assertEqual([row.state for row in import_.rows.all()], ['imported', 'imported', 'problem'])
+        self.assertEqual(import_.check_result['groups'][0]['kind'], 'taken')
+        device = Device.objects.get(name='sw-2')
+        self.assertEqual((device.serial, str(device.primary_ip4)), ('B-77', '192.0.2.2/25'))
+
 
 class FileTest(ImportTestCase):
     def test_finnish_csv(self):
@@ -317,18 +350,35 @@ class PermissionTest(ImportTestCase):
         self.assertIsNone(Device.objects.get(name='sw-1').location)
         self.assertEqual(Device.objects.get(name='sw-2').rack.location.name, '101')
 
-    def test_limited_user(self):
-        admin_import, _page = self.check(['sw-9', 'Birch Hall', 'Acme', 'Switch 24', 'Access', 'active', None, None])
+    def log_in_limited(self, *permissions):
         user = User.objects.create_user('limited')
-        for model, actions, constraints in (
-            (Import, ['add', 'view'], {'user': '$user'}), (Device, ['add', 'view'], {'site__name': 'Birch Hall'}),
-            (Site, ['view'], None), (Manufacturer, ['view'], None), (DeviceType, ['view'], None),
-            (DeviceRole, ['view'], None),
-        ):
+        for model, actions, constraints in permissions:
             permission = ObjectPermission.objects.create(name=model.__name__, actions=actions, constraints=constraints)
             permission.object_types.add(ContentType.objects.get_for_model(model))
             permission.users.add(user)
         self.client.force_login(user)
+
+    def test_number_of_parts(self):
+        """NetBox shows the tabs of a device only if it has counted its parts. Conditions are checked in between."""
+        InterfaceTemplate.objects.create(device_type=self.device_type, name='eth0', type='other')
+        ConsolePortTemplate.objects.create(device_type=self.device_type, name='con0')
+        self.log_in_limited(
+            (Import, ['add', 'view'], None), (Device, ['add', 'change', 'view'], {'site__name': 'Birch Hall'}),
+            *((model, ['add', 'view'], None) for model in (
+                Site, Manufacturer, DeviceType, DeviceRole, Prefix, Interface, IPAddress)))
+        import_, _page = self.check(
+            ['sw-1', 'Birch Hall', 'Acme', 'Switch 24', 'Access', 'active', '192.0.2.10', None])
+        self.import_rows(import_)
+        self.assertEqual(
+            list(Device.objects.values_list('name', 'interface_count', 'console_port_count')), [('sw-1', 2, 1)])
+
+    def test_limited_user(self):
+        admin_import, _page = self.check(['sw-9', 'Birch Hall', 'Acme', 'Switch 24', 'Access', 'active', None, None])
+        self.log_in_limited(
+            (Import, ['add', 'view'], {'user': '$user'}), (Device, ['add', 'view'], {'site__name': 'Birch Hall'}),
+            (Site, ['view'], None), (Manufacturer, ['view'], None), (DeviceType, ['view'], None),
+            (DeviceRole, ['view'], None),
+        )
 
         import_, page = self.check(
             ['sw-1', 'Birch Hall', 'Acme', 'Switch 24', 'Access', 'active', None, None],

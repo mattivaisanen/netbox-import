@@ -2,6 +2,7 @@
 import logging
 from datetime import timedelta
 
+from django.db import IntegrityError
 from django.utils import timezone
 from django.utils.translation import gettext as _
 from rq.timeouts import JobTimeoutException
@@ -72,6 +73,10 @@ def _record_failure(import_, exc):
         text = _('The job exceeded the time limit (job_timeout). Nothing was saved.')
     elif isinstance(exc, UndoError):
         text = str(exc)
+    elif isinstance(exc, IntegrityError):
+        logger.exception('Import %s failed', import_.pk)
+        text = _('Something that this import uses was changed or deleted in NetBox at the same time. '
+                 'Nothing was saved. Try again.')
     else:
         logger.exception('Import %s failed', import_.pk)
         text = _('An error occurred and nothing was saved: {error}').format(error=error_text(exc)[:500])

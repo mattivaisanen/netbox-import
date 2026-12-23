@@ -1,6 +1,8 @@
 """
 Which names and IP addresses of a file NetBox may have already. This is asked
-once for the whole file, so most new rows do not need a search of their own.
+for many rows at once, so most new rows do not need a search of their own.
+Other users keep working during an import, so runner.py asks again every few
+seconds, and also when a row fails.
 """
 from django.db.models import F, Q, UniqueConstraint, Value
 from django.db.models.functions import Cast, Collate, Lower, Upper
@@ -26,6 +28,16 @@ class Taken:
         if self._values is not None:
             self._values.add(self._key(value))
 
+    def free(self, values):
+        """Those of the values that are not taken, in the form that look_up() returns."""
+        return {self._key(value) for value in values if value not in self}
+
+    def _add_found(self, values):
+        """Remember what NetBox has, and return it."""
+        found = {self._key(value) for value in values}
+        self._values = found | (self._values or set())
+        return found
+
     @staticmethod
     def _key(value):
         return value
@@ -34,9 +46,13 @@ class Taken:
 class TakenNames(Taken):
     """Names in capitals, because NetBox does not allow names that differ in capitals only."""
 
+    def __init__(self):
+        super().__init__()
+        self._is_certain = True
+
     def __contains__(self, value):
         # Python and PostgreSQL may have different capitals for other letters.
-        return not value.isascii() or super().__contains__(value)
+        return not self._is_certain or not value.isascii() or super().__contains__(value)
 
     @staticmethod
     def _key(value):
@@ -48,9 +64,9 @@ class TakenNames(Taken):
         # NetBox compares names in capitals in some places and in small letters in others.
         found = list(model.objects.annotate(_upper=Upper('name'), _lower=Lower('name')).filter(
             Q(_upper__in=[*map(Upper, names)]) | Q(_lower__in=[*map(Lower, names)])
-        ).values_list('name', flat=True)) if names else []
-        if all(name.isascii() for name in found):
-            self._values = {self._key(name) for name in found}
+        ).values_list('name', flat=True))
+        self._is_certain = self._is_certain and all(name.isascii() for name in found)
+        return self._add_found(found)
 
     def without_name_rules(self, obj):
         """Let NetBox check the name of this new object only if it is taken. The database checks it once more."""
@@ -80,4 +96,4 @@ class TakenAddresses(Taken):
     def look_up(self, addresses):
         found = IPAddress.objects.annotate(_host=Cast(Host('address'), IPAddressField())).filter(
             _host__in=[str(address) for address in {*addresses}]).values_list('address', flat=True)
-        self._values = {address.ip for address in found}
+        return self._add_found(address.ip for address in found)

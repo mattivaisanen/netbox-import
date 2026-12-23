@@ -42,6 +42,8 @@ def save(user, obj, only=None):
     """
     action = 'add' if obj.pk is None else 'change'
     require(user, obj, action)
+    if action == 'change' and (known := current()):
+        known.refresh_counters(obj)
     obj.full_clean(exclude={field.name for field in obj._meta.fields} - set(only) if only else None)
     obj.save()
     require(user, obj, action)

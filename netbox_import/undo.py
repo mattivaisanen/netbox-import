@@ -14,12 +14,12 @@ from rq.timeouts import JobTimeoutException
 
 from core.choices import ObjectChangeActionChoices as Action
 from core.models import ObjectChange
-from utilities.fields import CounterCacheField
 from utilities.serialization import deserialize_object
 
 from . import approvals
 from .access import error_text, may, require
 from .choices import ImportStatusChoices, RowStateChoices
+from .known import counter_names
 from .models import Import
 
 #: Rows that belong to an object and are not anybody's work.
@@ -63,14 +63,9 @@ def _changed_since(import_, changes):
         change = last[key]
         obj = change.changed_object_type.model_class().objects.filter(pk=key[1]).first()
         # A later change that was taken back is no reason to refuse.
-        if obj is None or not _same_data(obj.serialize_object(), change.postchange_data, _counters(type(obj))):
+        if obj is None or not _same_data(obj.serialize_object(), change.postchange_data, counter_names(type(obj))):
             found.append(change.object_repr)
     return found
-
-
-def _counters(model):
-    """Fields such as the number of interfaces of a device. NetBox keeps them itself."""
-    return {field.name for field in model._meta.concrete_fields if isinstance(field, CounterCacheField)}
 
 
 def _same_data(now, then, ignored=()):
@@ -133,7 +128,7 @@ def _undo_one(change, user, created):
     earlier.object._state.adding = False
     earlier.object._state.db = obj._state.db
     earlier.object._prechange_snapshot = obj.serialize_object()
-    for name in _counters(model):
+    for name in counter_names(model):
         setattr(earlier.object, name, getattr(obj, name))
     earlier.object.full_clean()
     earlier.save()

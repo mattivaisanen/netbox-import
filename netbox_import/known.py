@@ -46,6 +46,7 @@ from extras.cache import invalidate_config_context_for_objects
 from extras.jobs import RenderConfigContextJob
 from netbox.config import get_config
 from utilities import counters
+from utilities.fields import CounterCacheField
 
 WRITE = re.compile(r'\s*(INSERT INTO|UPDATE|DELETE FROM) "([^"]+)"')
 SAVEPOINT = re.compile(r'\s*(SAVEPOINT|RELEASE SAVEPOINT|ROLLBACK TO SAVEPOINT) (\S+)')
@@ -89,6 +90,7 @@ class Known:
         self._learned = []      # (memory, key), in order, to forget them again
         self._is_counting = False
         self.holds_counters = False
+        self.counted = set()    # (model, primary key) of objects whose counters were written before the end
         self._contexts = {}     # (type, primary key) of new objects without a config context: still to do
         self._search_batch = None
         self._waiting = 0       # number of commit callbacks that were tidied up
@@ -157,6 +159,19 @@ class Known:
         if self.holds_counters:
             with self.counting():
                 counters.flush_counter_updates(using=self.using)
+
+    def refresh_counters(self, obj):
+        """
+        Call this right before an object is saved again. NetBox counts new
+        parts, such as the ports of a device, in the database and not in this
+        object. Saving would put the old numbers back.
+        """
+        names = counter_names(type(obj))
+        if names and (not self.holds_counters or (type(obj), obj.pk) in self.counted):
+            obj.refresh_from_db(fields=names)
+            if snapshot := getattr(obj, '_prechange_snapshot', None):
+                # This save does not change them, so the change log must not say so.
+                snapshot.update({name: getattr(obj, name) for name in names if name in snapshot})
 
     @contextmanager
     def counting(self):
@@ -510,6 +525,12 @@ def _own(value):
 
 
 # About models
+
+@lru_cache(maxsize=None)
+def counter_names(model):
+    """Fields such as the number of interfaces of a device. NetBox keeps them itself."""
+    return [field.name for field in model._meta.concrete_fields if isinstance(field, CounterCacheField)]
+
 
 @lru_cache(maxsize=None)
 def _attributes(model):

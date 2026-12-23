@@ -162,6 +162,7 @@ def _write_counters(original):
         known = current()
         if known is None or using != known.using:
             return original(deltas, using)
+        known.counted.update((model, key) for model, key, _name in deltas)
         others, changes = {}, {}
         for (model, key, name), value in deltas.items():
             if not known.is_new(model, key):

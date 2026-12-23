@@ -130,9 +130,6 @@ class ManagementWriter:
             first = next((address for address in addresses if address.address.version == version), None)
             if first is not None and getattr(obj, f'{name}_id') != first.pk:
                 if not changed:
-                    if not self.known.holds_counters:
-                        # NetBox has already counted the new interface, but not in this object.
-                        obj.refresh_from_db(fields=['interface_count'])
                     obj.snapshot()
                 setattr(obj, name, first)
                 changed.append(name)

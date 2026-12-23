@@ -71,6 +71,9 @@ CHECKED_STATES = (STATES.NEW, STATES.CHANGE, STATES.SAME, STATES.SKIPPED)
 #: ...and the last check is not older than this. Somebody may have changed NetBox since.
 TRUST_SECONDS = 1800
 
+#: Other users keep working during an import. Ask again after this time which names and addresses are taken.
+LOOK_UP_SECONDS = 5
+
 
 class _RollBack(Exception):
     """Ends a transaction without keeping anything."""
@@ -116,6 +119,7 @@ class Runner:
         self.mask_prefixes = Counter()
         self.no_prefix = Counter()
         self.names = TakenNames()
+        self._look_again = 0  # when to ask again what is taken
         self._known = {}
         self._defaults = None
 
@@ -156,8 +160,10 @@ class Runner:
         self._find_duplicates(active)
         additions.create(self.import_.fixes, self.request, built=active if self.save else None)
         todo = built if self.save else self._not_checked_yet(built)
-        self._look_up(todo)
         for count, data in enumerate(todo, start=1):
+            if time.monotonic() > self._look_again:
+                self._look_up(todo[count - 1:])
+                self._look_again = time.monotonic() + LOOK_UP_SECONDS
             self._row(data)
             self.known.after_row()
             if count % 20 == 0:
@@ -167,11 +173,22 @@ class Runner:
             self._count(data)
 
     def _look_up(self, built):
-        """Ask for all rows at once what NetBox may have already."""
-        if self.rule is not None and 'name' in self.rule.required:
-            self.names.look_up(self.type.model, {data.record['name'] for data in built if data.record.get('name')})
+        """Ask for many rows at once which of their names and addresses NetBox has already. Returns those."""
+        found = set()
+        if names := self._names_of(built):
+            found |= self.names.look_up(self.type.model, names)
         if self.type.has_management:
-            self.management.taken.look_up({network.ip for data in built for network, _given in data.addresses})
+            found |= self.management.taken.look_up(self._addresses_of(built))
+        return found
+
+    def _names_of(self, built):
+        if self.rule is None or 'name' not in self.rule.required:
+            return set()
+        return {data.record['name'] for data in built if data.record.get('name')}
+
+    @staticmethod
+    def _addresses_of(built):
+        return {network.ip for data in built for network, _given in data.addresses}
 
     def _not_checked_yet(self, built):
         """
@@ -215,6 +232,17 @@ class Runner:
             row.state = STATES.SKIPPED
             self._preview(data)
             return
+        free = self.names.free(self._names_of([data])) | self.management.taken.free(self._addresses_of([data]))
+        problems = self._try(data)
+        if problems and not data.problems and free and free & self._look_up([data]):
+            # Another user has added the same name or address a moment ago. Now the row can take that into account.
+            problems = self._try(data)
+        if problems:
+            self._failed(data, problems)
+
+    def _try(self, data):
+        """Save one row, or nothing of it. Returns its problems."""
+        row = data.row
         # Every row collects its own events. Those of a failed row are dropped.
         queue = events_queue.get()
         token = events_queue.set({})
@@ -227,20 +255,21 @@ class Runner:
                 events_queue.reset(token)
             if queue is not None:
                 merge_events(queue, kept)
+            return []
         except RowFailed as exc:
-            self._failed(data, exc.problems)
+            return exc.problems
         except JobTimeoutException:
             raise  # ends the whole job, not only this row
         except AddressTaken as exc:
-            self._failed(data, [Problem('taken', 'mgmt_ip', str(exc.address), message=taken_text(exc))])
+            return [Problem('taken', 'mgmt_ip', str(exc.address), message=taken_text(exc))]
         except PermissionDenied as exc:
-            self._failed(data, [Problem('permission', message=error_text(exc))])
+            return [Problem('permission', message=error_text(exc))]
         except (ValidationError, AbortRequest, DatabaseError) as exc:
-            self._failed(data, [Problem('other', message=error_text(exc))])
+            return [Problem('other', message=error_text(exc))]
         except Exception as exc:
             # The forms of some types fail on unusual rows instead of reporting an error.
             logger.warning('Row %s of import %s failed', row.number, self.import_.pk, exc_info=True)
-            self._failed(data, [Problem('other', message=error_text(exc))])
+            return [Problem('other', message=error_text(exc))]
 
     def _failed(self, data, problems):
         data.row.state = STATES.PROBLEM

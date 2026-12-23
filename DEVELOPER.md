@@ -43,7 +43,9 @@ read the site, or has just created the device that is asked about.
   many objects at once.
 - `hooks.py` lets Django and NetBox use it. Outside a check or an import, the
   functions in it do nothing.
-- `taken.py` asks once which names and IP addresses of the file exist already.
+- `taken.py` asks for many rows at once which names and IP addresses exist
+  already. Other users keep working during an import, so this is asked again
+  every 5 seconds and when a row fails.
 
 NetBox's own validation still runs for every new or changed object. Two parts are
 left out because their answer is known:
@@ -53,8 +55,9 @@ left out because their answer is known:
 - A new device that is saved again with its primary IP address has just been
   validated, so only the address is.
 
-When you change something here, import the same file with and without your
-change, and compare all tables.
+When you change something here, import the same file with NetBox's own page and
+with the plugin, and compare all tables. Include device types with interfaces
+and ports, and a user whose permissions have conditions.
 
 ## Fixes
 
