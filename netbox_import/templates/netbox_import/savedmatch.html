@@ -1,0 +1,42 @@
+{% extends 'generic/_base.html' %}
+{% load i18n helpers form_helpers %}
+
+{% block title %}{% blocktrans %}Edit Saved Match {{ object }}{% endblocktrans %}{% endblock %}
+{% block subtitle %}<div class="text-secondary mt-1">{% blocktrans %}Object type: {{ type_name }}. To change a column match, select another field the next time you import a file with these columns.{% endblocktrans %}</div>{% endblock %}
+
+{% block content %}
+<form method="post">
+  {% csrf_token %}
+  <div class="row">
+    <div class="col-12 col-lg-6">
+      <div class="card mb-3"><h2 class="card-header">{% trans "Saved Match" %}</h2><div class="card-body">
+        <label class="form-label required" for="id_name">{% trans "Name" %}</label>{{ form.name }}
+        {% for error in form.name.errors %}<div class="text-danger">{{ error }}</div>{% endfor %}
+      </div></div>
+      <div class="card mb-3">
+        <h2 class="card-header"><span>{% trans "Value Corrections" %} <span class="badge text-bg-secondary ms-1">{{ values|length }}</span></span></h2>
+        <div class="table-responsive"><table class="table table-hover object-list">
+          <thead><tr><th scope="col">{% trans "Field" %}</th><th scope="col">{% trans "Value In File" %}</th><th scope="col">{% trans "Value In NetBox" %}</th><th scope="col">{% trans "Remove" %}</th></tr></thead>
+          <tbody>{% for index, label, value, new in values %}
+            <tr><td>{{ label }}</td><td class="text-break">{{ value }}</td><td class="text-break">{{ new }}</td>
+              <td><input type="checkbox" class="form-check-input" name="forget" value="{{ index }}" aria-label="{% blocktrans %}Remove {{ value }}{% endblocktrans %}"></td></tr>
+          {% empty %}<tr><td colspan="4" class="text-secondary">{% trans "None" %}</td></tr>{% endfor %}</tbody>
+        </table></div>
+      </div>
+    </div>
+    <div class="col-12 col-lg-6">
+      <div class="card mb-3">
+        <h2 class="card-header"><span>{% trans "Columns" %} <span class="badge text-bg-secondary ms-1">{{ columns|length }}</span></span></h2>
+        <div class="table-responsive"><table class="table table-hover object-list">
+          <thead><tr><th scope="col">{% trans "Column In File" %}</th><th scope="col">{% trans "NetBox Field" %}</th></tr></thead>
+          <tbody>{% for header, label in columns %}<tr><td class="text-break">{{ header|default:"—" }}</td><td>{% if label %}{{ label }}{% else %}<span class="text-secondary">{% trans "Not imported" %}</span>{% endif %}</td></tr>{% endfor %}</tbody>
+        </table></div>
+      </div>
+    </div>
+  </div>
+  <div class="btn-list justify-content-end">
+    <a class="btn btn-outline-secondary" href="{% url 'plugins:netbox_import:savedmatch_list' %}">{% trans "Cancel" %}</a>
+    <button type="submit" class="btn btn-primary">{% trans "Save" %}</button>
+  </div>
+</form>
+{% endblock %}

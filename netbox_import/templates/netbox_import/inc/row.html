@@ -1,0 +1,30 @@
+{% load i18n %}
+<form method="post" action="{% url 'plugins:netbox_import:import_row' pk=import.pk number=row.number %}" data-nbi-once>
+  {% csrf_token %}
+  <div class="modal-header">
+    <h2 class="modal-title fs-3">{% blocktrans with number=row.number %}Edit Row {{ number }}{% endblocktrans %}</h2>
+    {% if is_modal %}<button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{% trans "Close" %}"></button>{% endif %}
+  </div>
+  <div class="modal-body">
+    <div class="row g-3">
+      {% for input in inputs %}<div class="col-12 {% if input.is_long %}{% else %}col-md-6{% endif %}">{% include 'netbox_import/inc/input.html' %}</div>{% endfor %}
+    </div>
+    {% if more %}
+      <details class="mt-3">
+        <summary class="text-primary">{% trans "Additional fields" %}</summary>
+        <div class="row g-3 mt-0">
+          {% for input in more %}<div class="col-12 {% if input.is_long %}{% else %}col-md-6{% endif %}">{% include 'netbox_import/inc/input.html' %}</div>{% endfor %}
+        </div>
+      </details>
+    {% endif %}
+  </div>
+  <div class="modal-footer">
+    {% if is_skipped %}
+      <button type="submit" name="action" value="use" class="btn btn-outline-primary me-auto">{% trans "Include Row" %}</button>
+    {% else %}
+      <button type="submit" name="action" value="skip" class="btn btn-outline-primary me-auto">{% trans "Skip Row" %}</button>
+    {% endif %}
+    <a class="btn btn-outline-secondary" href="{% url 'plugins:netbox_import:import_check' pk=import.pk %}"{% if is_modal %} data-bs-dismiss="modal"{% endif %}>{% trans "Cancel" %}</a>
+    <button type="submit" name="action" value="save" class="btn btn-primary">{% trans "Save Row" %}</button>
+  </div>
+</form>

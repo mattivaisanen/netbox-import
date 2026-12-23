@@ -1,0 +1,16 @@
+{% extends 'netbox_import/base.html' %}
+{% load i18n %}
+
+{% block title %}{{ import.get_status_display }}{% endblock %}
+{% block intro %}{{ subtitle }}{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center"><div class="col-12 col-lg-8">
+  <div class="card"><div class="card-body">
+    <div id="nbi-progress" hx-get="{% url 'plugins:netbox_import:import_progress' pk=import.pk %}" hx-trigger="every 2s">
+      {% include 'netbox_import/inc/progress.html' %}
+    </div>
+    <p class="text-secondary mt-3 mb-0">{% trans "You can leave this page. The process continues in the background, and the result is available under Imports." %}</p>
+  </div></div>
+</div></div>
+{% endblock %}

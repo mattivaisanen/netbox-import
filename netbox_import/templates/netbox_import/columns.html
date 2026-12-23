@@ -1,0 +1,164 @@
+{% extends 'netbox_import/base.html' %}
+{% load i18n helpers %}
+
+{% block title %}{% trans "Match Columns" %}{% endblock %}
+
+{% block content %}
+{% if error %}<div class="alert alert-danger" role="alert">{{ error }}</div>{% endif %}
+{% if saved %}
+  <div class="alert alert-info d-flex gap-2" role="status">
+    <i class="mdi mdi-history fs-2" aria-hidden="true"></i>
+    <div>{% blocktrans with date=saved.last_used|isodate %}This file has the same columns as a file imported on {{ date }}. The same matches have been applied.{% endblocktrans %}</div>
+  </div>
+{% endif %}
+{% if doubts %}
+  <div class="alert alert-warning d-flex gap-2" role="status">
+    <i class="mdi mdi-alert fs-2" aria-hidden="true"></i>
+    <div><strong>{% blocktrans count counter=doubts %}The values of {{ counter }} column do not fit its name.{% plural %}The values of {{ counter }} columns do not fit their names.{% endblocktrans %}</strong> {% trans "Check the fields marked Needs Review before you continue." %}</div>
+  </div>
+{% endif %}
+<form method="post" data-nbi-once>
+  {% csrf_token %}
+  <div class="row">
+    <div class="col-12 col-xl-8">
+      <div class="card mb-3" data-nbi-columns>
+        <h2 class="card-header"><span>{% trans "Columns" %} <span class="badge text-bg-secondary ms-1">{{ rows|length }}</span></span></h2>
+        <div class="table-responsive">
+          <table class="table table-hover object-list nbi-table">
+            <thead><tr>
+              <th scope="col">{% trans "Column In File" %}</th><th scope="col">{% trans "Sample Values" %}</th>
+              <th scope="col">{% trans "NetBox Field" %}</th><th scope="col">{% trans "Match" %}</th>
+            </tr></thead>
+            <tbody>
+              {% for row in rows %}
+                <tr>
+                  <td class="fw-bold nbi-cell">{{ row.header|default:"—" }}</td>
+                  <td class="text-secondary nbi-cell">{{ row.samples|default:"—" }}</td>
+                  <td class="nbi-column">
+                    <select name="column-{{ row.index }}" class="form-select" aria-label="{% blocktrans with name=row.header %}NetBox field for {{ name }}{% endblocktrans %}">
+                      <option value="">{% trans "Do not import" %}</option>
+                      {% for field in fields %}<option value="{{ field.name }}"{% if field.name == row.field %} selected{% endif %}>{{ field.label }}{% if field.required %} *{% endif %}</option>{% endfor %}
+                    </select>
+                    {% if row.note %}<div class="form-text" data-nbi-state="unsure">{{ row.note }}</div>{% endif %}
+                  </td>
+                  <td class="text-nowrap">
+                    <span class="badge text-bg-green" data-nbi-state="matched"{% if row.state != 'matched' %} hidden{% endif %}>{% trans "Matched" %}</span>
+                    <span class="badge text-bg-green" data-nbi-state="remembered"{% if row.state != 'remembered' or not row.field %} hidden{% endif %}>{% trans "Remembered" %}</span>
+                    <span class="badge text-bg-yellow" data-nbi-state="unsure"{% if row.state != 'unsure' %} hidden{% endif %}>{% trans "Needs Review" %}</span>
+                    <span class="badge text-bg-gray" data-nbi-state="ignored"{% if row.field %} hidden{% endif %}>{% trans "Not Imported" %}</span>
+                  </td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        <div class="card-footer text-secondary">{% trans "Fields marked with * are required for new objects. You can add missing values in the next step." %}</div>
+      </div>
+    </div>
+
+    <div class="col-12 col-xl-4">
+      <div class="card mb-3">
+        <h2 class="card-header">{% trans "Values For All Rows" %}</h2>
+        <div class="card-body">
+          <p class="text-secondary">{% trans "Set a value for a field that is not in the file." %}</p>
+          <div id="nbi-constants">{% for input in constants %}{% include 'netbox_import/inc/constant.html' %}{% endfor %}</div>
+          <label class="form-label" for="id_constant_field">{% trans "Field" %}</label>
+          <select id="id_constant_field" name="constant_field" class="form-select" hx-get="{% url 'plugins:netbox_import:import_constant' pk=import.pk %}" hx-target="#nbi-constants" hx-swap="beforeend" hx-trigger="change[target.value]">
+            <option value="">{% trans "Select a field" %}</option>
+            {% for field in value_fields %}<option value="{{ field.name }}">{{ field.label }}</option>{% endfor %}
+          </select>
+        </div>
+      </div>
+
+      {% if match_rules %}
+      <div class="card mb-3">
+        <h2 class="card-header">{% blocktrans with name=type.plural|bettertitle %}Existing {{ name }}{% endblocktrans %}</h2>
+        <div class="card-body">
+          {% if match_rules|length > 1 %}
+            <label class="form-label" for="id_match_by">{% trans "Match by" %}</label>
+            <select id="id_match_by" name="match_by" class="form-select">
+              {% for rule in match_rules %}<option value="{{ rule.key }}"{% if rule.key == options.match_by %} selected{% endif %}>{{ rule.label }}</option>{% endfor %}
+            </select>
+          {% else %}
+            <div>{% trans "Matched by" %} <strong>{{ match_rules.0.label }}</strong></div>
+          {% endif %}
+          <div class="mt-3">
+            <label class="form-check"><input class="form-check-input" type="radio" name="existing" value="update"{% if options.existing != 'skip' %} checked{% endif %}><span class="form-check-label">{% trans "Update with values from the file" %}</span></label>
+            <label class="form-check mb-2"><input class="form-check-input" type="radio" name="existing" value="skip"{% if options.existing == 'skip' %} checked{% endif %}><span class="form-check-label">{% trans "Skip" %}</span></label>
+          </div>
+          <div class="form-text">{% trans "Blank cells do not clear values in NetBox. An import does not delete objects." %}</div>
+        </div>
+      </div>
+      {% endif %}
+
+      {% if has_address %}
+      <div class="card mb-3" data-nbi-needs="mgmt_ip mgmt_mac address">
+        <h2 class="card-header">{% if type.has_management %}{% trans "Management IP Address" %}{% else %}{% trans "Addresses" %}{% endif %}</h2>
+        <div class="card-body">
+          {% if type.has_management %}
+            <label class="form-label" for="id_mgmt_interface">{% trans "Interface name" %}</label>
+            <input id="id_mgmt_interface" name="mgmt_interface" class="form-control" maxlength="64" value="{{ options.mgmt_interface }}">
+            <div class="form-text mb-3">{% trans "The IP address is assigned to this interface and set as the primary IP. If the device type has a management interface, that interface is used instead." %}</div>
+            {% if type.label == 'dcim.device' %}
+              <label class="form-label" for="id_mgmt_type">{% trans "Interface type" %}</label>
+              <select id="id_mgmt_type" name="mgmt_type" class="form-select">
+                {% for group, items in interface_types %}
+                  <optgroup label="{{ group }}">{% for value, label in items %}<option value="{{ value }}"{% if value == options.mgmt_type %} selected{% endif %}>{{ label }}</option>{% endfor %}</optgroup>
+                {% endfor %}
+              </select>
+            {% endif %}
+            <label class="form-label mt-3" for="id_mgmt_vrf">{% trans "VRF" %}</label>
+            <select id="id_mgmt_vrf" name="mgmt_vrf" class="form-select mb-3">
+              <option value="">{% trans "Global" %}</option>
+              {% for vrf in vrfs %}<option value="{{ vrf.name }}"{% if vrf.name == options.mgmt_vrf %} selected{% endif %}>{{ vrf }}</option>{% endfor %}
+            </select>
+          {% endif %}
+          <label class="form-label mt-2" for="id_mask">{% trans "Addresses without a mask" %}</label>
+          <select id="id_mask" name="mask" class="form-select">
+            <option value="prefix">{% trans "Use the mask of the matching prefix" %}</option>
+            <option value="host"{% if options.mask == 'host' %} selected{% endif %}>{% trans "Always use /32 (/128 for IPv6)" %}</option>
+          </select>
+          <div class="form-text">{% trans "If no prefix contains the address, /32 is used (/128 for IPv6)." %}</div>
+        </div>
+      </div>
+      {% endif %}
+
+      {% if has_name %}
+      <div class="card mb-3" data-nbi-lacks="name">
+        <h2 class="card-header">{% trans "Names" %}</h2>
+        <div class="card-body">
+          <p class="text-secondary">{% blocktrans with name=type.plural %}No column is matched to Name. The name is optional for {{ name }}. You can also create it from two columns.{% endblocktrans %}</p>
+          {% for position in '01' %}
+            <label class="form-label{% if not forloop.first %} mt-3{% endif %}" for="id_name_from_{{ position }}">{% if forloop.first %}{% trans "First part" %}{% else %}{% trans "Second part" %}{% endif %}</label>
+            <select id="id_name_from_{{ position }}" name="name_from" class="form-select">
+              <option value="">{% trans "None" %}</option>
+              {% for field in value_fields %}{% if field.name != 'name' %}<option value="{{ field.name }}"{% if forloop.parentloop.first and field.name == options.name_from.0 or not forloop.parentloop.first and field.name == options.name_from.1 %} selected{% endif %}>{{ field.label }}</option>{% endif %}{% endfor %}
+            </select>
+          {% endfor %}
+        </div>
+      </div>
+      {% endif %}
+
+      {% if has_comments %}
+      <div class="card mb-3" data-nbi-needs="comments"{% if cell_note_count %} data-nbi-always{% endif %}>
+        <h2 class="card-header">{% trans "Comments" %}</h2>
+        <div class="card-body">
+          <label class="form-check"><input class="form-check-input" type="radio" name="comments" value="append"{% if options.comments != 'replace' %} checked{% endif %}><span class="form-check-label">{% trans "Add to the existing comments" %}</span></label>
+          <label class="form-check mb-0"><input class="form-check-input" type="radio" name="comments" value="replace"{% if options.comments == 'replace' %} checked{% endif %}><span class="form-check-label">{% trans "Replace the existing comments" %}</span></label>
+          {% if cell_note_count %}
+            <label class="form-check mt-3 mb-0"><input class="form-check-input" type="checkbox" name="cell_notes"{% if options.cell_notes %} checked{% endif %}><span class="form-check-label">{% blocktrans count counter=cell_note_count %}Include cell notes ({{ counter }} row){% plural %}Include cell notes ({{ counter }} rows){% endblocktrans %}</span></label>
+          {% endif %}
+        </div>
+      </div>
+      {% endif %}
+    </div>
+  </div>
+  <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+    <label class="form-check mb-0"><input class="form-check-input" type="checkbox" name="remember"{% if options.remember %} checked{% endif %}><span class="form-check-label">{% trans "Remember these matches for files with the same columns" %}</span></label>
+    <div class="btn-list">
+      <a class="btn btn-outline-secondary" href="{% url 'plugins:netbox_import:import_file' pk=import.pk %}">{% trans "Back" %}</a>
+      <button type="submit" class="btn btn-primary">{% trans "Check Rows" %}</button>
+    </div>
+  </div>
+</form>
+{% endblock %}

@@ -1,0 +1,27 @@
+{% extends 'generic/_base.html' %}
+{% load static i18n %}
+{% comment %}The layout of every step: title, one line about the file, and the steps as tabs.{% endcomment %}
+
+{% block head %}<link rel="stylesheet" href="{% static 'netbox_import/import.css' %}">{% endblock %}
+
+{% block subtitle %}
+  <div class="text-secondary mt-1">{% block intro %}{{ subtitle }}. {% trans "Nothing is saved to NetBox yet." %}{% endblock %}</div>
+{% endblock %}
+
+{% block tabs %}
+  <ul class="nav nav-tabs nbi-steps">
+    {% for step in steps %}
+      <li class="nav-item">
+        {% if step.url %}
+          <a class="nav-link" href="{{ step.url }}"><i class="mdi mdi-check text-green me-1" aria-hidden="true"></i><span class="nbi-step-label">{{ step.label }}</span></a>
+        {% elif step.current %}
+          <span class="nav-link active" aria-current="step">{{ step.number }}. {{ step.label }}</span>
+        {% else %}
+          <span class="nav-link disabled">{% if step.done %}<i class="mdi mdi-check text-green me-1" aria-hidden="true"></i>{% else %}{{ step.number }}. {% endif %}<span class="nbi-step-label">{{ step.label }}</span></span>
+        {% endif %}
+      </li>
+    {% endfor %}
+  </ul>
+{% endblock %}
+
+{% block javascript %}<script src="{% static 'netbox_import/import.js' %}"></script>{% endblock %}

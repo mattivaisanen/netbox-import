@@ -1,0 +1,7 @@
+<select id="id_type" name="type" class="form-select">
+  {% for group, items in types %}{% if items %}
+    <optgroup label="{{ group }}">
+      {% for value, label in items %}<option value="{{ value }}"{% if value == selected %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    </optgroup>
+  {% endif %}{% endfor %}
+</select>

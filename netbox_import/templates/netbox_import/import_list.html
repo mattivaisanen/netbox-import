@@ -1,0 +1,10 @@
+{% extends 'generic/object_list.html' %}
+{% load i18n %}
+
+{% block subtitle %}<div class="text-secondary mt-1">{% trans "Continue an incomplete import, or view the changes made by a previous import." %}</div>{% endblock %}
+
+{% block extra_controls %}
+  {% if perms.netbox_import.add_import %}
+    <a class="btn btn-primary" href="{% url 'plugins:netbox_import:import_new' %}"><i class="mdi mdi-plus-thick me-1" aria-hidden="true"></i>{% trans "New Import" %}</a>
+  {% endif %}
+{% endblock %}

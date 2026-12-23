@@ -1,0 +1,71 @@
+{% extends 'netbox_import/base.html' %}
+{% load i18n %}
+
+{% block title %}{% trans "New Import" %}{% endblock %}
+{% block intro %}{% if type %}{% blocktrans with name=type.plural %}Add a file with {{ name }}.{% endblocktrans %}{% else %}{% trans "Add a spreadsheet or text file." %}{% endif %} {% trans "Nothing is saved to NetBox until the last step." %}{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center"><div class="col-12 col-xl-10">
+  {% if form.errors %}
+    <div class="alert alert-danger" role="alert">
+      {% for error in form.non_field_errors %}<div>{{ error }}</div>{% endfor %}
+      {% for error in form.file.errors %}<div>{{ error }}</div>{% endfor %}
+      {% for error in form.data_file.errors %}<div>{{ error }}</div>{% endfor %}
+    </div>
+  {% endif %}
+  <form method="post" enctype="multipart/form-data" data-nbi-once>
+    {% csrf_token %}
+    <div class="card mb-3"><div class="card-body">
+      <label class="nbi-drop rounded d-flex flex-column align-items-center justify-content-center text-center p-4 w-100">
+        <input type="file" name="file" class="visually-hidden" accept=".xlsx,.xlsm,.csv,.tsv,.txt,.json,.yaml,.yml">
+        <span data-nbi-idle>
+          <i class="mdi mdi-file-upload-outline fs-1 text-secondary" aria-hidden="true"></i>
+          <span class="d-block fs-3 mt-2">{% trans "Drop a file here, or click to select a file" %}</span>
+          <span class="d-block text-secondary mt-1">{% blocktrans %}Excel (.xlsx), CSV, JSON or YAML, up to {{ max_upload_mb }} MB{% endblocktrans %}</span>
+        </span>
+        <span data-nbi-reading hidden role="status">
+          <span class="spinner-border text-secondary" aria-hidden="true"></span>
+          <span class="d-block fs-3 mt-2">{% trans "Reading file" %}</span>
+        </span>
+      </label>
+      <div class="d-flex align-items-center gap-3 my-3"><hr class="flex-fill my-0"><span class="text-secondary">{% trans "or" %}</span><hr class="flex-fill my-0"></div>
+      <label class="form-label" for="id_cells">{% trans "Paste cells from a spreadsheet" %}</label>
+      <textarea id="id_cells" name="cells" class="form-control" rows="4" placeholder="{% trans "Paste cells here, including the header row" %}">{{ form.cells.value|default_if_none:"" }}</textarea>
+      <div class="text-end mt-3"><button type="submit" class="btn btn-primary">{% trans "Use Pasted Cells" %}</button></div>
+    </div></div>
+  </form>
+
+  {% if has_data_files %}
+  <form method="post" class="card mb-3" data-nbi-once>
+    {% csrf_token %}
+    <h2 class="card-header">{% trans "File From a Data Source" %}</h2>
+    <div class="card-body">
+      <p class="text-secondary">{% trans "Select a file that NetBox has synchronized from a data source, such as a Git repository. You do not need to upload it." %}</p>
+      <div class="d-flex flex-wrap align-items-end gap-2">
+        <div class="nbi-grow"><label class="form-label" for="{{ form.data_source.id_for_label }}">{{ form.data_source.label }}</label>{{ form.data_source }}</div>
+        <div class="nbi-grow"><label class="form-label" for="{{ form.data_file.id_for_label }}">{{ form.data_file.label }}</label>{{ form.data_file }}</div>
+        <button type="submit" class="btn btn-outline-primary nbi-beside"><i class="mdi mdi-check me-1" aria-hidden="true"></i>{% trans "Use Selected File" %}</button>
+      </div>
+    </div>
+  </form>
+  {% endif %}
+
+  <form method="get" action="{% url 'plugins:netbox_import:template' %}" class="card">
+    <h2 class="card-header">{% trans "Excel Template" %}</h2>
+    <div class="card-body">
+      <p class="text-secondary">{% trans "Download an empty Excel file with the correct columns and lists of allowed values." %}</p>
+      <label class="form-label" for="id_type">{% trans "Object type" %}</label>
+      <div class="d-flex flex-wrap gap-2">
+        <div class="nbi-grow">{% include 'netbox_import/inc/types.html' with selected=type.label %}</div>
+        <button type="submit" class="btn btn-outline-primary nbi-beside"><i class="mdi mdi-download me-1" aria-hidden="true"></i>{% trans "Download Template" %}</button>
+      </div>
+    </div>
+  </form>
+  {% if type %}
+  <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-3">
+    <div class="text-secondary">{% if original_url %}<a href="{{ original_url }}">{% trans "Use the standard NetBox import page" %}</a>{% endif %}</div>
+    <a href="{{ list_url }}" class="btn btn-outline-secondary">{% trans "Cancel" %}</a>
+  </div>
+  {% endif %}
+</div></div>
+{% endblock %}

@@ -1,0 +1,6 @@
+{% load i18n %}
+<div class="nbi-constant d-flex gap-2 align-items-end mb-3">
+  <input type="hidden" name="constant" value="{{ input.field }}">
+  <div class="nbi-grow">{% include 'netbox_import/inc/input.html' %}</div>
+  <button type="button" class="btn btn-outline-danger align-self-start mt-4" data-nbi-remove=".nbi-constant" aria-label="{% blocktrans with name=input.label %}Remove {{ name }}{% endblocktrans %}"><i class="mdi mdi-trash-can-outline" aria-hidden="true"></i></button>
+</div>

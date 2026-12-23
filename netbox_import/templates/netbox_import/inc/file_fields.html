@@ -1,0 +1,53 @@
+{% load i18n %}
+<input type="hidden" name="shown_sheet" value="{{ index }}">
+<div class="card mb-3"><div class="card-body">
+  <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+    <div class="d-flex align-items-center gap-2">
+      <i class="mdi mdi-file-table-outline fs-1 text-secondary" aria-hidden="true"></i>
+      <div>
+        <div class="fw-bold text-break">{{ import.name }}</div>
+        <div class="text-secondary">{% blocktrans count counter=sheets|length %}{{ counter }} sheet{% plural %}{{ counter }} sheets{% endblocktrans %}</div>
+      </div>
+    </div>
+    <button type="submit" name="action" value="another" class="btn btn-outline-secondary" formnovalidate>{% trans "Select Another File" %}</button>
+  </div>
+  <div class="row g-3">
+    <div class="col-12 col-md-4">
+      <label class="form-label" for="id_type">{% trans "Object type" %}</label>
+      {% include 'netbox_import/inc/types.html' with selected=type %}
+      {% if guessed %}<div class="form-text">{% trans "Suggested based on the column names." %}</div>{% endif %}
+    </div>
+    <div class="col-12 col-md-4">
+      <label class="form-label" for="id_sheet">{% trans "Sheet" %}</label>
+      <select id="id_sheet" name="sheet" class="form-select" hx-get="{% url 'plugins:netbox_import:import_file' pk=import.pk %}" hx-target="#nbi-file" hx-include="#nbi-file">
+        {% for number, name, count in sheets %}
+          <option value="{{ number }}"{% if number == index %} selected{% endif %}>{% blocktrans count counter=count %}{{ name }} ({{ counter }} row){% plural %}{{ name }} ({{ counter }} rows){% endblocktrans %}</option>
+        {% endfor %}
+      </select>
+      {% if sheets|length > 1 %}<div class="form-text">{% trans "Each sheet is imported separately. You can continue with the other sheets after this import." %}</div>{% endif %}
+    </div>
+    <div class="col-12 col-md-4">
+      <label class="form-label" for="id_header_row">{% trans "Header row" %}</label>
+      <input id="id_header_row" name="header_row" class="form-control" type="number" min="1" max="{{ sheet.rows|length }}" value="{{ header_row }}" hx-get="{% url 'plugins:netbox_import:import_file' pk=import.pk %}" hx-target="#nbi-file" hx-include="#nbi-file" hx-trigger="change">
+    </div>
+  </div>
+</div></div>
+<div class="card mb-3">
+  <h2 class="card-header"><span>{% trans "Preview" %} <span class="badge text-bg-secondary ms-1">{{ row_count }}</span></span></h2>
+  <div class="table-responsive">
+    <table class="table table-hover object-list nbi-table">
+      <thead><tr>
+        <th scope="col">{% trans "Row" %}</th>
+        {% for header in headers %}<th scope="col">{{ header|default:"—" }}</th>{% endfor %}
+      </tr></thead>
+      <tbody>
+        {% for number, cells in rows %}
+          <tr><td class="text-secondary">{{ number }}</td>{% for cell in cells %}<td class="nbi-cell">{{ cell|truncatechars:60|default:"—" }}</td>{% endfor %}</tr>
+        {% empty %}
+          <tr><td class="text-secondary" colspan="{{ headers|length|add:1 }}">{% trans "There are no rows below the header row. Select another sheet or header row." %}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if more_columns %}<div class="card-footer text-secondary">{% blocktrans count counter=more_columns %}{{ counter }} additional column is not shown.{% plural %}{{ counter }} additional columns are not shown.{% endblocktrans %}</div>{% endif %}
+</div>

@@ -1,0 +1,34 @@
+{% load i18n %}
+{% comment %}All suggestions in one list. Each can be left out, or answered in another way below its line.{% endcomment %}
+<div class="list-group-item">
+  <form method="post" action="{% url 'plugins:netbox_import:import_fix' pk=import.pk %}" id="nbi-suggestions" data-nbi-once>{% csrf_token %}</form>
+  <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+    <div class="nbi-grow">
+      <div><i class="mdi mdi-alert text-danger me-1" aria-hidden="true"></i><strong>{% blocktrans count counter=suggested|length %}{{ counter }} value has a suggested correction{% plural %}{{ counter }} values have a suggested correction{% endblocktrans %}</strong></div>
+      <div class="text-secondary">{% trans "Check the list, and clear the suggestions that are not correct." %}</div>
+    </div>
+    <button type="submit" form="nbi-suggestions" name="action" value="suggestions" class="btn btn-outline-primary">{% trans "Apply Selected Corrections" %}</button>
+  </div>
+  <div class="nbi-list table-responsive mt-2">
+    <table class="table table-sm nbi-table mb-0">
+      <thead><tr>
+        <th scope="col"><span class="visually-hidden">{% trans "Use" %}</span></th><th scope="col">{% trans "Field" %}</th>
+        <th scope="col">{% trans "Value In File" %}</th><th scope="col">{% trans "Correction" %}</th>
+        <th scope="col">{% trans "Rows" %}</th><th scope="col"><span class="visually-hidden">{% trans "Actions" %}</span></th>
+      </tr></thead>
+      <tbody>
+        {% for item in suggested %}
+          <tr>
+            <td><input type="checkbox" class="form-check-input" form="nbi-suggestions" name="use" value="{{ item.key }}" id="use-{{ item.key }}" checked></td>
+            <td class="text-secondary">{{ item.label }}</td>
+            <td class="nbi-cell"><label for="use-{{ item.key }}">{{ item.value }}</label>{% if item.scope %}<div class="small text-secondary">{{ item.scope }}</div>{% endif %}</td>
+            <td class="nbi-cell fw-bold">{{ item.new }}</td>
+            <td><a href="?problem={{ item.key }}#nbi-rows">{{ item.rows }}</a></td>
+            <td class="text-end"><a class="btn btn-sm btn-ghost-primary" href="{% url 'plugins:netbox_import:import_panel' pk=import.pk %}?key={{ item.key }}&amp;action=other" hx-get="{% url 'plugins:netbox_import:import_panel' pk=import.pk %}?key={{ item.key }}&amp;action=other" hx-target="#panel-suggestions">{% trans "Other Options" %}</a></td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div id="panel-suggestions" data-nbi-panel></div>
+</div>

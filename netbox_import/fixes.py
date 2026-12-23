@@ -1,0 +1,87 @@
+"""
+Fixes made in Check Rows.
+
+A fix answers a whole group of problems. Fixes are kept as a list on the
+import and are applied to the rows again at every check, so each one can be
+taken back alone. Fixes made with one click share a `bundle` and are listed as one. Kinds:
+
+- value:   a value in the file means something else. {field, value, scope, to: {field: text}}
+- add:     a missing object is created with the import. As value, with {type, data, yaml}
+- default: a value for every row where a required field is blank. {field, to: {field: text}}
+- clear:   leave a field blank in some rows. {field, rows}
+- skip:    leave rows out. {rows}
+- allow:   the same serial number twice is right. {}
+- order:   how to read dates such as 03/04/2026. {order}
+- long:    what to do with a description that is too long. {field, how}
+- remark:  remarks in the wrong column. {field, values, how: comments, blank or keep}
+- rack_location: use the location that the rack has in NetBox. {}
+- mask:    the mask of addresses without one and without a prefix. {ipv4, ipv6}
+"""
+import uuid
+
+from .models import SavedMatch
+
+
+def make(kind, key='', text='', rows=0, **details):
+    return {'id': uuid.uuid4().hex[:12], 'kind': kind, 'key': key, 'text': str(text), 'rows': rows, **details}
+
+
+class Fixes:
+    """The fixes of an import, sorted for looking them up row by row."""
+
+    def __init__(self, fixes):
+        self.all = fixes
+        self.values = {}
+        self.defaults, self.long, self.clear = {}, {}, {}
+        self.skipped, self.allowed = set(), set()
+        self.order, self.masks = None, {}
+        #: {(field, text): what to do with it}
+        self.remarks = {}
+        self.rack_location = False
+        self.additions = []
+        for fix in fixes:
+            kind = fix['kind']
+            if kind in ('value', 'add'):
+                self.values[(fix['field'], fix['value'], tuple(fix.get('scope') or ()))] = fix['to']
+                if kind == 'add':
+                    self.additions.append(fix)
+            elif kind == 'default':
+                self.defaults.update(fix['to'])
+            elif kind == 'clear':
+                self.clear.setdefault(fix['field'], set()).update(fix['rows'])
+            elif kind == 'skip':
+                self.skipped.update(fix['rows'])
+            elif kind == 'allow':
+                self.allowed.add(fix['key'])
+            elif kind == 'order':
+                self.order = fix['order']
+            elif kind == 'long':
+                self.long[fix['field']] = fix['how']
+            elif kind == 'remark':
+                self.remarks.update({(fix['field'], text): fix['how'] for text in fix['values']})
+            elif kind == 'rack_location':
+                self.rack_location = True
+            elif kind == 'mask':
+                self.masks.update({4: fix.get('ipv4'), 6: fix.get('ipv6')})
+
+    def for_value(self, field, value, scope):
+        """What a value of the file was changed to, or None. A fix without a scope holds everywhere."""
+        return self.values.get((field, value, tuple(scope))) or self.values.get((field, value, ()))
+
+
+def _says_nothing(fix):
+    """True for a new object with the name that the file uses: the next file finds it without help."""
+    return set(fix['to'].values()) <= {fix['value'], *(fix.get('scope') or [])}
+
+
+def remember(import_, saved):
+    """Keep the value fixes of this import for the next file. New objects exist by then, so they count too."""
+    known = {(item['field'], item['value'], tuple(item.get('scope') or ())): item for item in saved.values}
+    for fix in import_.fixes:
+        if fix['kind'] in ('value', 'add') and fix['value'] and not _says_nothing(fix):
+            known[(fix['field'], fix['value'], tuple(fix.get('scope') or ()))] = {
+                'field': fix['field'], 'value': fix['value'], 'scope': fix.get('scope') or [], 'to': fix['to'],
+            }
+    values = list(known.values())
+    if values != saved.values:
+        SavedMatch.objects.filter(pk=saved.pk).update(values=values)

@@ -1,0 +1,267 @@
+"""
+What can be imported, and into which fields.
+
+The list comes from NetBox itself: every type with an import page can be
+imported here, with the same form behind it. So required fields, allowed
+values and all validation are NetBox's own, and types from other plugins
+work too.
+"""
+from dataclasses import dataclass, field
+from functools import cached_property, lru_cache
+from importlib import import_module
+from importlib.util import find_spec
+
+from django import forms
+from django.apps import apps
+from django.contrib.contenttypes.models import ContentType
+from django.urls import NoReverseMatch, Resolver404, resolve, reverse
+from django.utils.text import capfirst
+from django.utils.translation import gettext_lazy as _
+
+from netbox.registry import registry
+from netbox.views.generic import BulkImportView
+from utilities.permissions import get_permission_for_model
+
+#: Shown first. The rest is listed under "Other types".
+MAIN_TYPES = (
+    'dcim.device', 'virtualization.virtualmachine', 'dcim.interface', 'virtualization.vminterface', 'ipam.ipaddress',
+    'ipam.prefix', 'ipam.vlan', 'dcim.rack', 'dcim.site', 'dcim.location',
+)
+#: Accounts and passwords do not belong in a spreadsheet.
+EXCLUDED_APPS = ('users', 'account', 'netbox_import')
+#: Form fields that are not data.
+EXCLUDED_FIELDS = ('_init_time', 'changelog_message', 'id')
+
+#: A field is looked up within these others, so it can only be found once they are right.
+SCOPES = {
+    'location': ('site',),
+    'rack': ('site', 'location'),
+    'parent': ('site', 'device', 'virtual_machine'),
+    'device_type': ('manufacturer',),
+    'device_bay': ('parent',),
+    'interface': ('device', 'virtual_machine'),
+    'bridge': ('device', 'virtual_machine'),
+    'lag': ('device',),
+    'vlan': ('vlan_group', 'vlan_site'),
+    'untagged_vlan': ('vlan_group',),
+}
+
+#: Columns shown first in the list of rows.
+SHOW_FIRST = ('name', 'address', 'prefix', 'vid', 'model', 'device', 'virtual_machine', 'role', 'device_type', 'type',
+              'site', 'cluster', 'location', 'rack', 'position', 'status', 'mgmt_ip', 'vrf', 'serial', 'asset_tag')
+
+
+@dataclass(frozen=True)
+class MatchRule:
+    """How to find the NetBox object that a row is about."""
+    key: str
+    label: str
+    #: Must have a value in the row.
+    required: tuple
+    #: Narrow the search when the row has a value for them.
+    narrow: tuple = ()
+    #: Compared even when blank: no VRF means the global table.
+    exact: tuple = ()
+
+
+MATCH_RULES = {
+    'dcim.device': (
+        MatchRule('name', _('Name and site'), ('name',), ('site', 'tenant')),
+        MatchRule('serial', _('Serial number'), ('serial',)),
+        MatchRule('asset_tag', _('Asset tag'), ('asset_tag',)),
+    ),
+    'virtualization.virtualmachine': (
+        MatchRule('name', _('Name, with site and cluster if given'), ('name',), ('site', 'cluster', 'tenant')),
+        MatchRule('serial', _('Serial number'), ('serial',)),
+    ),
+    'ipam.ipaddress': (MatchRule('address', _('Address and VRF'), ('address',), (), ('vrf',)),),
+    'ipam.prefix': (MatchRule('prefix', _('Prefix and VRF'), ('prefix',), (), ('vrf',)),),
+    'ipam.vlan': (MatchRule('vid', _('VLAN ID, with group and site if given'), ('vid',), ('group', 'site')),),
+}
+
+#: For other types: the first of these fields that the type has.
+KEY_FIELDS = ('name', 'model', 'cid', 'asn', 'prefix', 'mac_address', 'label')
+#: These narrow the search. The first group is required where the field is.
+NARROW_FIELDS = ('device', 'virtual_machine', 'manufacturer', 'provider', 'site', 'location', 'group', 'vrf', 'rir')
+
+
+@dataclass
+class Field:
+    """One NetBox field that a column can be matched to."""
+    name: str
+    label: str
+    kind: str
+    required: bool = False
+    form_field: object = None
+    help_text: str = ''
+    #: False for what this plugin adds, such as the management IP address.
+    native: bool = True
+    choices: list = field(default_factory=list)
+
+    @property
+    def is_value(self):
+        """False for what can only come from a file: the ID of an object and lists of its parts."""
+        return self.kind not in ('id', 'parts')
+
+    @property
+    def model(self):
+        """The related model, for a field that refers to another object."""
+        queryset = getattr(self.form_field, 'queryset', None)
+        return queryset.model if queryset is not None and self.kind in ('object', 'objects') else None
+
+    @property
+    def lookup(self):
+        """The related model's field that the import form compares a value with."""
+        return getattr(self.form_field, 'to_field_name', None) or 'pk'
+
+
+def _kind(model, name, form_field):
+    if model._meta.label_lower == 'ipam.ipaddress' and name == 'address':
+        return 'address'
+    if isinstance(form_field, (forms.ModelMultipleChoiceField, forms.ModelChoiceField)):
+        if form_field.queryset.model is ContentType:
+            return 'text'  # written as app.model; NetBox's form reads it
+        return 'objects' if isinstance(form_field, forms.ModelMultipleChoiceField) else 'object'
+    if isinstance(form_field, forms.MultipleChoiceField):
+        return 'text'
+    if isinstance(form_field, forms.ChoiceField):
+        return 'choice'
+    if isinstance(form_field, (forms.BooleanField, forms.NullBooleanField)):
+        return 'boolean'
+    if isinstance(form_field, (forms.DecimalField, forms.FloatField)):
+        return 'decimal'
+    if isinstance(form_field, forms.IntegerField):
+        return 'integer'
+    if isinstance(form_field, forms.DateTimeField):
+        return 'datetime'
+    if isinstance(form_field, forms.DateField):
+        return 'date'
+    return 'text'
+
+
+class ImportType:
+    """One type of object, with NetBox's import view for it."""
+
+    def __init__(self, view_class):
+        self.view_class = view_class
+        self.model = view_class.queryset.model
+        self.label = self.model._meta.label_lower
+
+    def __str__(self):
+        return capfirst(str(self.model._meta.verbose_name_plural))
+
+    @property
+    def singular(self):
+        return self.model._meta.verbose_name
+
+    @property
+    def plural(self):
+        return self.model._meta.verbose_name_plural
+
+    def can_add(self, user):
+        return user.has_perm(get_permission_for_model(self.model, 'add'))
+
+    @property
+    def has_management(self):
+        """Devices and virtual machines can get their IP address from the same row."""
+        return self.label in ('dcim.device', 'virtualization.virtualmachine')
+
+    @property
+    def has_mac(self):
+        return self.has_management or self.label in ('dcim.interface', 'virtualization.vminterface')
+
+    @cached_property
+    def fields(self):
+        """{name: Field}, in the order of NetBox's form."""
+        found = {}
+        for name, form_field in self.view_class.model_form().fields.items():
+            if name in EXCLUDED_FIELDS or form_field.widget.is_hidden:
+                continue
+            label = capfirst(str(form_field.label or name.replace('_', ' ')))
+            kind = _kind(self.model, name, form_field)
+            choices = []
+            if kind == 'choice':
+                choices = [(str(value), str(text)) for value, text in form_field.choices if value not in ('', None)]
+            found[name] = Field(name, label, kind, form_field.required, form_field, str(form_field.help_text or ''),
+                                choices=choices)
+        if self.has_management:
+            found['mgmt_ip'] = Field('mgmt_ip', _('Management IP address'), 'address', native=False)
+            found['mgmt_mac'] = Field('mgmt_mac', _('MAC address'), 'mac', native=False)
+            found['mgmt_interface'] = Field('mgmt_interface', _('Management interface name'), 'text', native=False)
+        elif self.has_mac:
+            found['mac_address'] = Field('mac_address', _('MAC address'), 'mac', native=False)
+        for name in self.view_class.related_object_forms:
+            found[name] = Field(name, capfirst(name.replace('-', ' ')), 'parts', native=False)
+        found['id'] = Field('id', _('NetBox ID'), 'id', native=False)
+        return found
+
+    @property
+    def match_rules(self):
+        if rules := MATCH_RULES.get(self.label):
+            return rules
+        key = next((name for name in KEY_FIELDS if name in self.fields), None)
+        if key is None:
+            return ()
+        others = [name for name in NARROW_FIELDS if name in self.fields and name != key]
+        required = [name for name in others if name in ('device', 'virtual_machine') and self.fields[name].required]
+        narrow = tuple(name for name in others if name not in required)
+        labels = [str(self.fields[name].label) for name in (key, *required)]
+        label = _(' and ').join([labels[0], *(text.lower() for text in labels[1:])])
+        return (MatchRule(key, label, (key, *required), narrow),)
+
+    def match_rule(self, key):
+        rules = self.match_rules
+        return next((rule for rule in rules if rule.key == key), rules[0] if rules else None)
+
+    def column_order(self, names):
+        """Which of these fields the list of rows shows, most useful first."""
+        order = {name: index for index, name in enumerate(SHOW_FIRST)}
+        return sorted(names, key=lambda name: order.get(name, len(order)))
+
+
+def get_type(label):
+    """The ImportType of 'app.model', or None."""
+    view_class = _import_view(str(label))
+    return ImportType(view_class) if view_class else None
+
+
+@lru_cache(maxsize=None)
+def _import_view(label):
+    """The class behind a type's import page. The same as long as NetBox runs."""
+    app, _dot, model = label.partition('.')
+    if app not in EXCLUDED_APPS and app in apps.app_configs:
+        # Views register themselves. A background worker has not loaded them yet, and loading all addresses is slow.
+        module = f'{apps.get_app_config(app).name}.views'
+        if find_spec(module):
+            import_module(module)
+    if app in EXCLUDED_APPS or model not in registry['views'].get(app, {}):
+        return None
+    for view in registry['views'][app][model]:
+        if view['name'] == 'bulk_import' and issubclass(view['view'], BulkImportView):
+            return view['view']
+    # Some pages are only in the URLs, such as the one for virtual circuit terminations.
+    try:
+        view_class = getattr(resolve(reverse(f'{app}:{model}_bulk_import')).func, 'view_class', None)
+    except (NoReverseMatch, Resolver404):
+        return None
+    return view_class if view_class and issubclass(view_class, BulkImportView) else None
+
+
+def part_names():
+    """Names of the lists that a record can hold, such as the interfaces of a device type."""
+    return {name for models in registry['views'].values() for views in models.values() for view in views
+            if view['name'] == 'bulk_import' and issubclass(view['view'], BulkImportView)
+            for name in view['view'].related_object_forms}
+
+
+def available_types(user):
+    """Types this user may add, as [(group, [(label, name)])] for a select."""
+    found = {}
+    for app, models in registry['views'].items():
+        for model in models:
+            import_type = get_type(f'{app}.{model}')
+            if import_type and import_type.can_add(user):
+                found[import_type.label] = str(import_type)
+    main = [(label, found.pop(label)) for label in MAIN_TYPES if label in found]
+    others = sorted(found.items(), key=lambda item: item[1])
+    return [(_('Common Types'), main), (_('Other Types'), others)]

@@ -1,0 +1,18 @@
+{% extends 'netbox_import/base.html' %}
+{% load i18n %}
+
+{% block title %}{% trans "New Import" %}{% endblock %}
+{% block intro %}{% trans "Confirm that the file was read correctly. Nothing is saved to NetBox until the last step." %}{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center"><div class="col-12 col-xl-10">
+  <form method="post">
+    {% csrf_token %}
+    <div id="nbi-file">{% include 'netbox_import/inc/file_fields.html' %}</div>
+    <div class="btn-list justify-content-end">
+      <button type="submit" name="action" value="cancel" class="btn btn-outline-secondary" formnovalidate>{% trans "Cancel" %}</button>
+      <button type="submit" class="btn btn-primary">{% trans "Match Columns" %}</button>
+    </div>
+  </form>
+</div></div>
+{% endblock %}

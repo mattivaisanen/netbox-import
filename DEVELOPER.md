@@ -1,0 +1,127 @@
+# Developer guide
+
+How the plugin works and why, for anyone changing it.
+
+## From file to NetBox
+
+1. `readers.py` turns a file into sheets of text cells. Columns with passwords
+   are emptied here, before anything is stored.
+2. `import_types.py` lists what can be imported. Every type with a
+   `bulk_import` view in NetBox's registry is there, with the fields of that
+   view's form. So required fields and validation are NetBox's own.
+3. `columns.py` matches column names to fields, with `words.py` and NetBox's
+   translation files. Values decide between several meanings.
+4. `rowdata.py` builds the values of a row: cells, edits, values for every row,
+   fixes, defaults. Reading numbers, dates and addresses comes last.
+5. `runner.py` saves the rows, each in its own savepoint.
+6. `groups.py` turns the errors into groups of equal problems. `bulk.py` puts long
+   lists of suggestions and missing objects behind one button.
+
+## A check is a rehearsal
+
+A check saves every row as an import would and rolls everything back. A row that
+is shown as ready can really be saved, also when it depends on another row.
+Events are dropped, so a check sends no webhooks and leaves no change log.
+
+Saving is slow, so a later check goes through the rows that had a problem or
+whose values have changed (`Runner._not_checked_yet`). Rows in the same rack are
+checked together. After 30 minutes, everything is checked again.
+
+An import saves the rows once more and does not trust the check. A row that
+fails after all stays in the import with its problem.
+
+## Speed
+
+NetBox validates and saves one object at a time. On its own, it asks the
+database about 100 questions for a device with an interface, an IP address and
+a MAC address. The answer to most of them is already known: the import has just
+read the site, or has just created the device that is asked about.
+
+- `known.py` remembers this during one check or import. It follows every
+  statement that writes, so that it only answers what cannot have changed. It
+  also writes the change log, counters, search index and config contexts for
+  many objects at once.
+- `hooks.py` lets Django and NetBox use it. Outside a check or an import, the
+  functions in it do nothing.
+- `taken.py` asks for many rows at once which names and IP addresses exist
+  already. Other users keep working during an import, so this is asked again
+  every 5 seconds and when a row fails.
+
+NetBox's own validation still runs for every new or changed object. Two parts are
+left out because their answer is known:
+
+- If NetBox has no such name, NetBox does not search for it again. The database
+  still rejects a second one.
+- A new device that is saved again with its primary IP address has just been
+  validated, so only the address is.
+
+When you change something here, import the same file with NetBox's own page and
+with the plugin, and compare all tables. Include device types with interfaces
+and ports, and a user whose permissions have conditions.
+
+## Fixes
+
+A fix answers a group of problems. The list on the import is applied to the
+rows at every check (`fixes.py`), so each fix can be taken back alone. New
+objects are fixes too and are created with the import (`additions.py`).
+
+## Undo
+
+`undo.py` follows the change log entries of the import, newest first. It stops
+when an object differs from what the import left, or when deleting one would
+delete something the import did not add.
+
+## The plugin's own models
+
+They are plain Django models, not `NetBoxModel`. They are records of work, not
+network data, and an approval plugin must not hold them back.
+
+## In place of NetBox's import pages
+
+`middleware.py` sends a visit to a `BulkImportView` to New Import, with the type
+in the address. It looks at the view and not at the address, so types of other
+plugins work too. Only visits are caught: data sent to the page still reaches
+NetBox. `?netbox=1` opens the original page.
+
+## Private and replaced functions
+
+The plugin uses this private function of NetBox:
+
+| Function | Used in | Why |
+| --- | --- | --- |
+| `BulkImportView._save_object` | `additions.py`, `runner.py` | Saves the parts of an object, such as the interfaces of a device type, as NetBox's own import page does |
+
+`hooks.py` replaces these functions. Each one calls the original when no check or
+import is running. If its parameters have changed, the original stays in place,
+a warning is logged, and imports take longer.
+
+| Function | What changes during an import |
+| --- | --- |
+| Django: `ForeignKey.validate` | Asks only once if an object exists |
+| Django: `QuerySet._fetch_all`, `exists`, `iterator` | Do not ask for what is known |
+| Django: `Model._do_insert` | Collects change log entries, and returns all columns of a new object |
+| NetBox: `extras.signals.invalidate_config_context_for_objects` | New objects are handled together at the end |
+| NetBox: `utilities.counters.update_counter`, `_flush_counter_updates` | Counters of new objects are written together |
+
+`known.py` also reads `run_on_commit` of Django's database connection and the mark
+`_netbox_search_flush_batch` that `netbox.search.deferred` sets there. Without the
+mark, the search index is updated once for each row.
+
+Check these with every NetBox minor version: run the tests, and look for the
+warning "is not the expected function" in the log.
+
+## Working with netbox-change-approval
+
+`approvals.py` uses only `netbox_change_approval.public` and the
+`ChangeRequest` model. A held-back change makes the form invalid, so the runner
+asks if a request was stored before it reports an error.
+
+## Tests
+
+```bash
+cd /opt/netbox/netbox
+python manage.py test netbox_import
+```
+
+GitHub runs them for pull requests on the newest supported NetBox. Run the
+workflow by hand before a release to include the oldest one.
