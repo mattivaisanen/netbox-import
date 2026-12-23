@@ -14,7 +14,7 @@ from utilities.request import apply_request_processors, copy_safe_request
 from .access import error_text
 from .choices import ImportStatusChoices
 from .models import Import
-from .progress import clear_progress
+from .progress import clear_progress, set_progress
 from .settings import get_number
 
 logger = logging.getLogger('netbox.plugins.netbox_import')
@@ -105,6 +105,7 @@ class ImportJob(JobRunner):
 
     def run(self, import_id, action, request, *args, **kwargs):
         import_ = Import.objects.get(pk=import_id)
+        set_progress(import_, 0, 0)
         try:
             with apply_request_processors(request):
                 perform(import_, action, request)

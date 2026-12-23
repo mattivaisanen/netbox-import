@@ -236,6 +236,36 @@ class FileTest(ImportTestCase):
         self.assertEqual(page.context['groups'][0]['suggestions'][0]['label'], 'Active')
         self.assertNotIn('hunter2', str(import_.sheets) + str(import_.rows.get().values))
 
+    def test_wrong_column_names(self):
+        """Values under the wrong name, and misspelled names."""
+        import_, _page = self.check(
+            ['sw-1', 'Birch Hall', '02:00:5e:10:00:01', 'AB177'], ['sw-2', 'Pine Yard', '02:00:5e:10:00:02', 'AB277'],
+            headers=['Nmae', 'Site', 'Serial', 'MAC'])
+        self.assertEqual(import_.options['columns'], ['name', 'site', 'mgmt_mac', 'serial'])
+        # The next file has them in the right place, so the remembered matches of these two are not used.
+        import_, _page = self.check(
+            ['sw-1', 'Birch Hall', 'AB177', '02:00:5e:10:00:01'], headers=['Nmae', 'Site', 'Serial', 'MAC'])
+        self.assertEqual(import_.options['columns'], ['name', 'site', 'serial', 'mgmt_mac'])
+
+    def test_sheets_with_different_columns(self):
+        book = Workbook()
+        book.active.title = 'Sites'
+        for row in (['Site', 'Slug', 'Status'], ['Oak Court', 'oak-court', 'active']):
+            book.active.append(row)
+        sheet = book.create_sheet('Prefixes')
+        for row in (['Prefix', 'Status'], ['198.51.100.0/24', 'active']):
+            sheet.append(row)
+        buffer = io.BytesIO()
+        book.save(buffer)
+        import_, _page = self.check(content=buffer.getvalue(), label='dcim.site')
+        self.import_rows(import_)
+        self.assertTrue(Site.objects.filter(name='Oak Court').exists())
+        other, = self.client.get(self.page('import', import_)).context['sheets']
+        self.assertEqual((other['name'], other['rows'], other['import']), ('Prefixes', 1, None))
+        page = self.client.post(self.page('import_sheet', import_), {'sheet': other['index']}, follow=True)
+        self.assertEqual((page.context['type'], page.context['headers']), ('ipam.prefix', ['Prefix', 'Status']))
+        self.assertEqual(self.client.post(self.page('import_sheet', import_), {'sheet': '9'}).status_code, 404)
+
     def test_downloads_have_no_formulas(self):
         import_, _page = self.check(['=1+1', 'Nowhere', 'Acme', 'Switch 24', 'Access', 'active', None, None])
         for url in (self.page('import_problems', import_), self.page('template') + '?type=dcim.device'):

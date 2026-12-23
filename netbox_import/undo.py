@@ -21,6 +21,7 @@ from .access import error_text, may, require
 from .choices import ImportStatusChoices, RowStateChoices
 from .known import counter_names
 from .models import Import
+from .progress import set_progress
 
 #: Rows that belong to an object and are not anybody's work.
 NOT_WORK = {'extras.taggeditem', 'extras.cachedvalue', 'extras.bookmark', 'extras.subscription', 'extras.notification'}
@@ -154,7 +155,9 @@ def undo(import_, user):
                 'changes.').format(names=_names(edited)))
         created = {(change.changed_object_type_id, change.changed_object_id) for change in changes
                    if change.action == Action.ACTION_CREATE}
-        for change in changes:
+        for count, change in enumerate(changes):
+            if count % 20 == 0:
+                set_progress(import_, count, len(changes))
             try:
                 _undo_one(change, user, created)
             except (UndoError, JobTimeoutException):

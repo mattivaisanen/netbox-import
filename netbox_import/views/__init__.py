@@ -6,7 +6,7 @@ continue an import with the permission to change it; the rows are then checked
 again, with that person's permissions.
 """
 from .columns import ColumnsView, ConstantView
-from .file import FileView, NewImportView, TemplateView
+from .file import FileView, NewImportView, SheetView, TemplateView
 from .fixes import FixView, PanelView, RowView
 from .imports import ImportBulkDeleteView, ImportDeleteView, ImportListView, ImportView
 from .rows import CheckView, ProblemRowsView
@@ -17,5 +17,5 @@ __all__ = (
     'CheckView', 'ColumnsView', 'ConstantView', 'FileView', 'FixView', 'ImportBulkDeleteView', 'ImportDeleteView',
     'ImportListView', 'ImportView', 'NewImportView', 'PanelView', 'ProblemRowsView', 'ProgressView', 'RowView',
     'RunView', 'SavedMatchBulkDeleteView', 'SavedMatchDeleteView', 'SavedMatchEditView', 'SavedMatchListView',
-    'TemplateView', 'UndoView',
+    'SheetView', 'TemplateView', 'UndoView',
 )

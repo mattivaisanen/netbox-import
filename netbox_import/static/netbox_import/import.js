@@ -25,8 +25,6 @@
         send();
       }
     });
-    // Back from the next page: show the empty form again instead of "Reading".
-    window.addEventListener('pageshow', event => { if (event.persisted) window.location.reload(); });
   }
 
   // Step 2: options that depend on a field are shown only when a column is matched to it.
@@ -69,11 +67,19 @@
     }
   });
 
-  // One click is enough, also when the server needs a while.
+  // One click is enough, also when the server needs a while. Then the button shows that work is under way.
   document.addEventListener('submit', event => {
-    if (event.target.matches('[data-nbi-once]')) {
-      const button = event.submitter;
-      setTimeout(() => { if (button) button.disabled = true; });
-    }
+    const button = event.submitter;
+    if (!button || !event.target.matches('[data-nbi-once]')) return;
+    setTimeout(() => { button.disabled = true; });
+    setTimeout(() => {
+      const spinner = document.createElement('span');
+      spinner.className = 'spinner-border spinner-border-sm me-2';
+      spinner.setAttribute('aria-hidden', 'true');
+      button.prepend(spinner);
+      button.setAttribute('aria-busy', 'true');
+    }, 300);
   });
+  // Back from the next page: show the page as it was before the click.
+  window.addEventListener('pageshow', event => { if (event.persisted) window.location.reload(); });
 })();

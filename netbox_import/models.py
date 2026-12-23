@@ -34,7 +34,7 @@ class Import(models.Model):
     created = models.DateTimeField(verbose_name=_('created'), auto_now_add=True)
     imported = models.DateTimeField(verbose_name=_('imported'), null=True, blank=True)
     sheet = models.CharField(verbose_name=_('sheet'), max_length=255, blank=True)
-    #: The cells of every sheet, as text. Emptied when the import has finished.
+    #: The cells of every sheet, as text. Kept, so that the other sheets can be imported later.
     sheets = models.JSONField(default=list, blank=True)
     #: Column names of the selected sheet, in file order.
     headers = models.JSONField(default=list, blank=True)

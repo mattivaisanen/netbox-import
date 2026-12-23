@@ -2,6 +2,7 @@
 from django.contrib import messages
 from django.contrib.auth.mixins import PermissionRequiredMixin
 from django.contrib.contenttypes.models import ContentType
+from django.core.exceptions import PermissionDenied
 from django.http import Http404
 from django.shortcuts import redirect, render
 from django.urls import NoReverseMatch, reverse
@@ -71,6 +72,21 @@ class TemplateView(ConditionalLoginRequiredMixin, PermissionRequiredMixin, View)
         if label not in allowed_labels(request.user):
             raise Http404
         return exports.template(get_type(label), request.user)
+
+
+class SheetView(StepMixin, View):
+    """Start an import of another sheet, without adding the file again."""
+
+    def post(self, request, pk):
+        source = self.get_import(request, pk)
+        index = whole_number(request.POST.get('sheet'), 0, len(source.sheets) - 1)
+        if index is None:
+            raise Http404
+        if not request.user.has_perm('netbox_import.add_import'):
+            raise PermissionDenied
+        import_ = Import.objects.create(name=source.name, sheets=source.sheets, user=request.user)
+        page = reverse('plugins:netbox_import:import_file', args=[import_.pk])
+        return redirect(f'{page}?sheet={index}')
 
 
 def list_url(import_type):

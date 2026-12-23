@@ -11,7 +11,7 @@ def set_progress(import_, done, total):
 
 
 def get_progress(import_):
-    """(rows done, rows in total) or None."""
+    """(done, total), or None as long as no worker has started. Total is 0 until the number of steps is known."""
     return cache.get(_key(import_))
 
 

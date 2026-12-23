@@ -24,6 +24,7 @@
           <option value="{{ number }}"{% if number == index %} selected{% endif %}>{% blocktrans count counter=count %}{{ name }} ({{ counter }} row){% plural %}{{ name }} ({{ counter }} rows){% endblocktrans %}</option>
         {% endfor %}
       </select>
+      {% if sheets|length > 1 %}<div class="form-text">{% trans "Each sheet is imported separately. You can continue with the other sheets after this import." %}</div>{% endif %}
     </div>
     <div class="col-12 col-md-4">
       <label class="form-label" for="id_header_row">{% trans "Header row" %}</label>

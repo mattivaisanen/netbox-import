@@ -10,6 +10,10 @@ Add a file, or paste cells that you have copied from a spreadsheet. If NetBox ha
 data sources, you can also select one of their files. The plugin suggests the
 object type, the sheet and the header row. Change them if they are not correct.
 
+Each sheet of an Excel file is imported separately, with its own object type and
+columns. After the import, the other sheets are listed on the result page. Select
+**Import Sheet** to continue with one of them.
+
 You can also download an Excel template. It has a column for each NetBox field,
 with required fields first, and lists of allowed values.
 
@@ -32,8 +36,12 @@ to.
 | --- | --- |
 | Matched | The column name identifies the field. |
 | Remembered | The match comes from a previous file with the same columns. |
-| Needs Review | The column name is ambiguous, or the match is based on the values only. |
+| Needs Review | The column name is ambiguous or misspelled, the match is based on the values only, or the values do not fit the column name. |
 | Not Imported | The column is not used. |
+
+If the values clearly belong to another field than the column name suggests, such
+as MAC addresses in a column called "Serial", the plugin suggests that field and
+shows a warning. Check these columns before you continue.
 
 The other settings on the page:
 

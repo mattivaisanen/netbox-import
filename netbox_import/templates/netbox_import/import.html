@@ -40,6 +40,31 @@
 
 <div class="row">
   <div class="col-12 col-lg-7">
+    {% if sheets %}
+    <div class="card mb-3">
+      <h2 class="card-header"><span>{% trans "Other Sheets In This File" %} <span class="badge text-bg-secondary ms-1">{{ sheets|length }}</span></span></h2>
+      <div class="table-responsive">
+        <table class="table table-hover object-list nbi-table">
+          <thead><tr><th scope="col">{% trans "Sheet" %}</th><th scope="col">{% trans "Rows" %}</th><th scope="col">{% trans "Status" %}</th><th scope="col"><span class="visually-hidden">{% trans "Actions" %}</span></th></tr></thead>
+          <tbody>
+            {% for sheet in sheets %}
+              <tr><td class="nbi-cell">{{ sheet.name }}</td><td>{{ sheet.rows }}</td>
+                <td>{% if sheet.import %}{% badge sheet.import.get_status_display bg_color=sheet.import.get_status_color %}{% else %}—{% endif %}</td>
+                <td class="text-end">
+                  {% if sheet.import %}
+                    <a href="{{ sheet.import.get_absolute_url }}">{% trans "Open Import" %}<span class="visually-hidden"> {{ sheet.name }}</span></a>
+                  {% elif may_work and perms.netbox_import.add_import %}
+                    <form method="post" action="{% url 'plugins:netbox_import:import_sheet' pk=object.pk %}" data-nbi-once>{% csrf_token %}
+                      <button type="submit" name="sheet" value="{{ sheet.index }}" class="btn btn-sm btn-outline-primary">{% trans "Import Sheet" %}<span class="visually-hidden"> {{ sheet.name }}</span></button>
+                    </form>
+                  {% endif %}
+                </td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+    {% endif %}
     <div class="card mb-3">
       <h2 class="card-header">{% trans "What Changed In NetBox" %}</h2>
       <div class="table-responsive">

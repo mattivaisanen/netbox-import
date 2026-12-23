@@ -59,7 +59,8 @@ class ColumnsView(StepMixin, View):
         ]
         return render(request, self.template_name, {
             'import': import_, 'subtitle': subtitle(import_), 'steps': steps(import_, 2), 'type': import_type,
-            'rows': rows, 'options': options, 'saved': saved, 'error': error, 'constants': constants,
+            'rows': rows, 'doubts': sum(bool(row.get('note')) for row in rows),
+            'options': options, 'saved': saved, 'error': error, 'constants': constants,
             'fields': sorted(import_type.fields.values(), key=lambda info: not info.required),
             'value_fields': [info for info in import_type.fields.values() if info.is_value],
             'match_rules': import_type.match_rules,

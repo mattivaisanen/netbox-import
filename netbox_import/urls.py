@@ -13,6 +13,7 @@ urlpatterns = [
     path('imports/', include(get_model_urls(APP, 'import', detail=False))),
     path('imports/<int:pk>/', include(get_model_urls(APP, 'import'))),
     path('new/<int:pk>/file/', views.FileView.as_view(), name='import_file'),
+    path('new/<int:pk>/sheet/', views.SheetView.as_view(), name='import_sheet'),
     path('new/<int:pk>/columns/', views.ColumnsView.as_view(), name='import_columns'),
     path('new/<int:pk>/constant/', views.ConstantView.as_view(), name='import_constant'),
     path('new/<int:pk>/check/', views.CheckView.as_view(), name='import_check'),

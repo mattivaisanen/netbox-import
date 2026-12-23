@@ -11,6 +11,12 @@
     <div>{% blocktrans with date=saved.last_used|isodate %}This file has the same columns as a file imported on {{ date }}. The same matches have been applied.{% endblocktrans %}</div>
   </div>
 {% endif %}
+{% if doubts %}
+  <div class="alert alert-warning d-flex gap-2" role="status">
+    <i class="mdi mdi-alert fs-2" aria-hidden="true"></i>
+    <div><strong>{% blocktrans count counter=doubts %}The values of {{ counter }} column do not fit its name.{% plural %}The values of {{ counter }} columns do not fit their names.{% endblocktrans %}</strong> {% trans "Check the fields marked Needs Review before you continue." %}</div>
+  </div>
+{% endif %}
 <form method="post" data-nbi-once>
   {% csrf_token %}
   <div class="row">
@@ -33,6 +39,7 @@
                       <option value="">{% trans "Do not import" %}</option>
                       {% for field in fields %}<option value="{{ field.name }}"{% if field.name == row.field %} selected{% endif %}>{{ field.label }}{% if field.required %} *{% endif %}</option>{% endfor %}
                     </select>
+                    {% if row.note %}<div class="form-text" data-nbi-state="unsure">{{ row.note }}</div>{% endif %}
                   </td>
                   <td class="text-nowrap">
                     <span class="badge text-bg-green" data-nbi-state="matched"{% if row.state != 'matched' %} hidden{% endif %}>{% trans "Matched" %}</span>

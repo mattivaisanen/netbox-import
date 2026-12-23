@@ -4,15 +4,18 @@ Matching the columns of a file to NetBox fields.
 Fixed rules only. A column's name is compared with field names, NetBox's
 labels in all of its languages, and the words in words.py. When a name could
 mean several fields, or nothing at all, the values of the column are compared
-with what NetBox already has.
+with what NetBox already has. Values that clearly belong to another field than
+the name says are reported, because people put columns in the wrong place.
 """
 import gettext
 import re
+from difflib import SequenceMatcher
 from functools import lru_cache
 from pathlib import Path
 
 from django.conf import settings
 from django.utils import translation
+from django.utils.translation import gettext as _
 
 from . import words
 from .import_types import MAIN_TYPES, get_type
@@ -27,6 +30,14 @@ IGNORED = 'ignored'
 VALUE_FIELDS = ('site', 'device_type', 'role', 'manufacturer', 'location', 'rack', 'platform', 'tenant', 'cluster')
 #: Part of a column's values that must be known for that.
 ENOUGH = 0.5
+#: Fields whose values can be told by their form alone.
+FORM_FIELDS = ('mgmt_ip', 'mgmt_mac', 'address', 'mac_address')
+#: The name of a column is doubted when at least CLEAR of its values fit another field and at most FEW fit its own.
+CLEAR, FEW = 0.8, 0.2
+#: Fields for any text. A role or site in them is no reason for doubt.
+FREE_TEXT = ('description', 'comments')
+#: How much a misspelled column name must look like the right one, from 0 to 1.
+SPELLING = 0.8
 
 
 @lru_cache(maxsize=1)
@@ -80,6 +91,14 @@ def _names(import_type):
             if text:
                 add(text, name)
                 add(re.sub(r'\(.*\)$', '', text), name)  # Position (U)
+    if 'name' in import_type.fields:
+        # In a list of racks, the column "Rack" has their names. A column "VLAN" has numbers.
+        with translation.override('en'):
+            own = str(import_type.model._meta.verbose_name)
+        add(f'{own} name', 'name')
+        if 'vid' not in import_type.fields:
+            for text in (own, import_type.singular, *words.FIELDS.get(import_type.model._meta.model_name, ())):
+                add(str(text), 'name')
     for name in import_type.fields:
         for text in words.FIELDS.get(name, ()):
             add(text, name)
@@ -124,7 +143,7 @@ def suggest(import_type, headers, rows, user, saved=None):
     A field for every column: [{'field': name or '', 'state': MATCHED, ...}].
     `rows` are some rows of cells. `saved` is a SavedMatch for the same columns.
     """
-    result = [{'field': '', 'state': IGNORED} for _header in headers]
+    result = [{'field': '', 'state': IGNORED, 'note': ''} for _header in headers]
     names = _names(import_type)
     simple = [words.simplify(re.sub(r' \(\d+\)$', '', header)) for header in headers]
     # "Notes 2" is one more column for comments. Other fields can have one column only.
@@ -138,22 +157,18 @@ def suggest(import_type, headers, rows, user, saved=None):
             # The same columns can come from another list, so IDs are compared every time.
             if name in import_type.fields and (
                     name != 'id' or _are_ids(import_type, index, simple, names, rows)):
-                result[index] = {'field': name, 'state': REMEMBERED}
-        return result
+                result[index].update(field=name, state=REMEMBERED)
+        return _without_outdated(import_type, result, headers, rows, user)
     if any(name and name not in names for name in simple):
         # Read the other languages only when English and Finnish do not explain every column.
         for name, fields in _translated_names(import_type).items():
             names.setdefault(name, fields)
 
-    samples = []
-    for index in range(len(headers)):
-        column = dict.fromkeys(row[index] for row in rows if row[index] and row[index].casefold() not in words.BLANKS)
-        samples.append(list(column)[:50])
-
+    samples = _samples(headers, rows)
     used = {'id'}
 
     def take(index, name, state):
-        result[index] = {'field': name, 'state': state}
+        result[index].update(field=name, state=state)
         if name != 'comments':  # several columns can go there
             used.add(name)
 
@@ -177,17 +192,119 @@ def suggest(import_type, headers, rows, user, saved=None):
             take(index, best, MATCHED if best == exact else UNSURE)
         else:
             take(index, exact or fields[0], UNSURE)
+    _doubt_names(import_type, result, samples, user)
+    used = {match['field'] for match in result} - {'comments'} | {'id'}
     # The name says nothing: do the values?
     for index, name in enumerate(simple):
         if result[index]['field'] or name in names or not samples[index]:
             continue
-        candidates = [field for field in (*VALUE_FIELDS, 'status', 'mgmt_ip', 'mgmt_mac', 'address', 'mac_address')
+        candidates = [field for field in (*VALUE_FIELDS, 'status', *FORM_FIELDS)
                       if field in import_type.fields and field not in used]
         scores = {field: known_part(import_type.fields[field], samples[index], user) for field in candidates}
         best = max(candidates, key=lambda field: scores[field], default=None)
         if best and scores[best] >= ENOUGH:
             take(index, best, UNSURE)
+    # Neither do the values: is the name misspelled?
+    for index, name in enumerate(simple):
+        if result[index]['field'] or name in names or not samples[index]:
+            continue
+        field = _misspelled(name, {text: fields[0] for text, fields in names.items() if fields[0] not in used})
+        if field and not (field in FORM_FIELDS and not known_part(import_type.fields[field], samples[index], user)):
+            take(index, field, UNSURE)
     return result
+
+
+def _samples(headers, rows):
+    """Up to 50 different values of each column."""
+    samples = []
+    for index in range(len(headers)):
+        column = dict.fromkeys(row[index] for row in rows if row[index] and row[index].casefold() not in words.BLANKS)
+        samples.append(list(column)[:50])
+    return samples
+
+
+def _is_impossible(field, samples, user):
+    """True if a field for addresses would get values, but not a single address."""
+    return bool(samples) and field.name in FORM_FIELDS and not known_part(field, samples, user) and \
+        not any('dhcp' in value.casefold() for value in samples)
+
+
+def _without_outdated(import_type, result, headers, rows, user):
+    """
+    Remembered matches, except those that cannot be right for this file. The
+    last file may have had two columns in each other's place.
+    """
+    samples = _samples(headers, rows)
+    wrong = [index for index, match in enumerate(result) if match['field'] in import_type.fields
+             and _is_impossible(import_type.fields[match['field']], samples[index], user)]
+    if wrong:
+        new = suggest(import_type, headers, rows, user)
+        fields = {new[index]['field'] for index in wrong} - {'', 'comments'}
+        for index, match in enumerate(result):
+            if index in wrong or match['field'] in fields:
+                result[index] = new[index]
+    return result
+
+
+def _misspelled(name, names):
+    """The field whose name is almost this one, or None. Letters in another order, as in "Nmae", count too."""
+    best, best_score = None, SPELLING
+    for text, field in names.items():
+        if min(len(name), len(text)) < 4:
+            continue  # too short to tell
+        score = 1 if sorted(name) == sorted(text) else SequenceMatcher(None, name, text).ratio()
+        if score > best_score:
+            best, best_score = field, score
+    return best
+
+
+def _doubt_names(import_type, result, samples, user):
+    """
+    Compare the values with the fields that the column names led to. A column
+    called "Serial" with MAC addresses goes to the MAC address, and if there is
+    a column "MAC" with serial numbers, the two change places. Every such
+    column gets a note, and the user decides.
+    """
+    fields = import_type.fields
+
+    def fits(index, name):
+        return known_part(fields[name], samples[index], user)
+
+    def better_field(index, own):
+        others = [name for name in FORM_FIELDS if name in fields]
+        # Numbers can be names of racks as well as positions, so they prove nothing.
+        if own not in FREE_TEXT and not all(value.isdecimal() for value in samples[index]):
+            others += [name for name in (*VALUE_FIELDS, 'status') if name in fields]
+        scores = {name: fits(index, name) for name in others if name != own}
+        best = max(scores, key=scores.get, default=None)
+        return best if best and scores[best] >= CLEAR else None
+
+    done = set()
+
+    def doubt(index, own, field, better=None):
+        text = _('The column name suggests {field}, but the values match {better}.') if better else \
+            _('The column name suggests {field}, but the values do not match.')
+        result[index].update(field=field, state=UNSURE, note=text.format(
+            field=fields[own].label, better=fields[better].label if better else ''))
+        done.add(index)
+
+    named = {index: match['field'] for index, match in enumerate(result)
+             if match['field'] not in ('', 'id') and samples[index]}
+    doubtful = {index: own for index, own in named.items() if fits(index, own) <= FEW}
+    for index, own in doubtful.items():
+        if index in done or not (better := better_field(index, own)):
+            continue
+        holder = next((other for other, name in named.items() if name == better), None)
+        if holder is None:
+            doubt(index, own, better, better)
+        elif holder in doubtful and holder not in done:
+            doubt(index, own, better, better)
+            doubt(holder, better, own, better_field(holder, better))
+        else:
+            doubt(index, own, own, better)  # another column has the right values for it
+    for index, own in doubtful.items():
+        if index not in done and _is_impossible(fields[own], samples[index], user):
+            doubt(index, own, own)
 
 
 def _are_ids(import_type, index, simple, names, rows):
@@ -215,7 +332,7 @@ def _are_ids(import_type, index, simple, names, rows):
 def guess_type(headers, allowed):
     """The type that explains the columns best, as a label from `allowed`."""
     simple = {words.simplify(header) for header in headers} - {''}
-    best, best_score = None, 0
+    best, best_score = None, -len(simple)
     for label in MAIN_TYPES:
         if label not in allowed:
             continue
@@ -223,9 +340,9 @@ def guess_type(headers, allowed):
         names = _names(import_type)
         fields = {field for name in simple for field in names.get(name, ())[:1]}
         required = {name for name, field in import_type.fields.items() if field.required and name != 'status'}
-        # Known columns count for a type, and required fields that no column has count against it.
+        # Known columns count for a type. Required fields without a column and columns without a field count against it.
         missing = required - {field for name in simple for field in names.get(name, ())}
-        score = len(fields) - len(missing)
+        score = len(fields) - len(missing) - sum(name not in names for name in simple)
         if score > best_score:
             best, best_score = label, score
     return best

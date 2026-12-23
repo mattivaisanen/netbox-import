@@ -40,9 +40,11 @@ class UndoView(StepMixin, View):
 
 
 def progress_context(import_, request):
-    done, total = get_progress(import_) or (0, 0)
+    progress = get_progress(import_)
+    done, total = progress or (0, 0)
     return {
         'import': import_, 'subtitle': subtitle(import_), 'done': done, 'total': total,
+        'is_started': progress is not None, 'is_undo': import_.status == ImportStatusChoices.UNDOING,
         'percent': round(100 * done / total) if total else 0,
         'steps': steps(import_, 3 if import_.status == ImportStatusChoices.CHECKING else 4),
     }

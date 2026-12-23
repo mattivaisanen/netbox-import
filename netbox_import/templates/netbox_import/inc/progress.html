@@ -1,9 +1,14 @@
 {% load i18n %}
 {% if total %}
-  <div role="status">{% blocktrans %}{{ done }} of {{ total }} rows{% endblocktrans %}</div>
+  <div role="status">
+    {% if is_undo %}{% blocktrans %}{{ done }} of {{ total }} changes undone{% endblocktrans %}
+    {% else %}{% blocktrans %}{{ done }} of {{ total }} rows{% endblocktrans %}{% endif %}
+  </div>
   <div class="progress mt-2" role="progressbar" aria-valuenow="{{ percent }}" aria-valuemin="0" aria-valuemax="100" aria-label="{% trans "Progress" %}">
     <svg class="progress-bar" width="{{ percent }}%" height="100%" aria-hidden="true"></svg>
   </div>
 {% else %}
-  <div role="status"><span class="spinner-border spinner-border-sm text-secondary me-2" aria-hidden="true"></span>{% trans "Waiting for the background worker" %}</div>
+  <div role="status"><span class="spinner-border spinner-border-sm text-secondary me-2" aria-hidden="true"></span>
+    {% if is_started %}{% trans "Preparing" %}{% else %}{% trans "Waiting for the background worker" %}{% endif %}
+  </div>
 {% endif %}
