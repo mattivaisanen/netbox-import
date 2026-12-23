@@ -4,6 +4,8 @@ from django.utils.translation import gettext as _
 
 from utilities.permissions import get_permission_for_model
 
+from .known import current
+
 
 def may(user, obj, action):
     """True if the user may view, add, change or delete this very object, not only objects of its type."""
@@ -14,7 +16,12 @@ def may(user, obj, action):
     queryset = type(obj)._default_manager.all()
     if not hasattr(queryset, 'restrict'):
         return user.is_superuser
-    return queryset.restrict(user, action).filter(pk=obj.pk).exists()
+    allowed = queryset.restrict(user, action)
+    if not allowed.query.where:
+        return True  # the permission has no conditions
+    if known := current():
+        known.update_counters()  # a condition may be about one of them
+    return allowed.filter(pk=obj.pk).exists()
 
 
 def require(user, obj, action):
@@ -28,11 +35,14 @@ def require(user, obj, action):
         raise PermissionDenied(text.format(name=name))
 
 
-def save(user, obj):
-    """Validate and save like a form, and check the object again afterwards."""
+def save(user, obj, only=None):
+    """
+    Validate and save like a form, and check the object again afterwards. With
+    `only`, everything except these fields was validated in this transaction.
+    """
     action = 'add' if obj.pk is None else 'change'
     require(user, obj, action)
-    obj.full_clean()
+    obj.full_clean(exclude={field.name for field in obj._meta.fields} - set(only) if only else None)
     obj.save()
     require(user, obj, action)
     return obj

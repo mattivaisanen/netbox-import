@@ -14,6 +14,7 @@ from rq.timeouts import JobTimeoutException
 
 from core.choices import ObjectChangeActionChoices as Action
 from core.models import ObjectChange
+from utilities.fields import CounterCacheField
 from utilities.serialization import deserialize_object
 
 from . import approvals
@@ -62,12 +63,17 @@ def _changed_since(import_, changes):
         change = last[key]
         obj = change.changed_object_type.model_class().objects.filter(pk=key[1]).first()
         # A later change that was taken back is no reason to refuse.
-        if obj is None or not _same_data(obj.serialize_object(), change.postchange_data):
+        if obj is None or not _same_data(obj.serialize_object(), change.postchange_data, _counters(type(obj))):
             found.append(change.object_repr)
     return found
 
 
-def _same_data(now, then):
+def _counters(model):
+    """Fields such as the number of interfaces of a device. NetBox keeps them itself."""
+    return {field.name for field in model._meta.concrete_fields if isinstance(field, CounterCacheField)}
+
+
+def _same_data(now, then, ignored=()):
     """Compare two serialized objects. A number may be written as 40 in one and as 40.0 in the other."""
     def plain(value):
         try:
@@ -76,7 +82,8 @@ def _same_data(now, then):
             return value
 
     then = then or {}
-    return all(plain(now.get(name)) == plain(then.get(name)) for name in {*now, *then} - {'last_updated', 'created'})
+    names = {*now, *then} - {'last_updated', 'created', *ignored}
+    return all(plain(now.get(name)) == plain(then.get(name)) for name in names)
 
 
 def _also_deleted(obj, own):
@@ -126,6 +133,8 @@ def _undo_one(change, user, created):
     earlier.object._state.adding = False
     earlier.object._state.db = obj._state.db
     earlier.object._prechange_snapshot = obj.serialize_object()
+    for name in _counters(model):
+        setattr(earlier.object, name, getattr(obj, name))
     earlier.object.full_clean()
     earlier.save()
     if not may(user, model.objects.get(pk=obj.pk), 'change'):

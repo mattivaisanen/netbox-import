@@ -1,5 +1,6 @@
 """One import from file to undo, and the rules that protect NetBox's data."""
 import io
+from unittest import mock
 
 from django.contrib.contenttypes.models import ContentType
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -9,6 +10,7 @@ from openpyxl import Workbook, load_workbook
 
 from core.models import ObjectChange
 from dcim.models import Device, DeviceRole, DeviceType, Interface, MACAddress, Manufacturer, Rack, Site
+from extras.models import CachedValue
 from ipam.models import IPAddress, Prefix
 from users.models import ObjectPermission, User
 
@@ -113,6 +115,42 @@ class FlowTest(ImportTestCase):
         Device.objects.update(serial='B-77')
         self.client.post(self.page('import_undo', import_))
         self.assertTrue(Device.objects.exists())
+
+    def test_undo_on_an_existing_device(self):
+        device = self.device()
+        Interface.objects.create(device=device, name='eth0', type='other')
+        row = ['sw-1', 'Birch Hall', 'Acme', 'Switch 24', 'Access', 'active', '192.0.2.10', None]
+        import_, _page = self.check(row)
+        counts = []
+        for page in ('import_run', 'import_undo'):
+            self.client.post(self.page(page, import_))
+            device.refresh_from_db()
+            counts.append((device.interface_count, str(device.primary_ip4)))
+        self.assertEqual(counts, [(2, '192.0.2.10/25'), (1, 'None')])
+
+    def test_failed_row_leaves_nothing_behind(self):
+        """Many things are saved together, but a row that fails must not take others along or leave a part."""
+        import_, _page = self.check(*(
+            [f'sw-{number}', 'Birch Hall', 'Acme', 'Switch 24', 'Access', 'active', f'192.0.2.{number}', None]
+            for number in (1, 2, 3)))
+        # Somebody takes the second address after the check.
+        taken = Interface.objects.create(device=self.device('owner'), name='eth0', type='other')
+        IPAddress.objects.create(address='192.0.2.2/25', assigned_object=taken)
+        # NetBox leaves the search index to a background worker if one is running on this computer.
+        no_worker = mock.patch('netbox.search.deferred.any_workers_for_queue', return_value=False)
+        with no_worker, self.captureOnCommitCallbacks(execute=True):
+            self.import_rows(import_)
+        self.assertEqual([row.state for row in import_.rows.all()], ['imported', 'problem', 'imported'])
+        log = list(ObjectChange.objects.order_by('time').values_list('pk', 'object_repr', 'action'))
+        self.assertEqual([entry[1:] for entry in log], [
+            entry for number in (1, 3) for entry in (
+                (f'sw-{number}', 'create'), ('mgmt0', 'create'), (f'192.0.2.{number}/25', 'create'),
+                (f'sw-{number}', 'update'))])
+        self.assertEqual(log, sorted(log))
+        self.assertEqual(set(Device.objects.values_list('name', 'interface_count')), {
+            ('owner', 1), ('sw-1', 1), ('sw-3', 1)})
+        self.assertEqual(set(CachedValue.objects.filter(value__startswith='sw-').values_list('value', flat=True)), {
+            'sw-1', 'sw-3'})
 
     def test_existing_device(self):
         device = self.device(comments='Old text', serial='A-1')

@@ -8,8 +8,11 @@ work too.
 """
 from dataclasses import dataclass, field
 from functools import cached_property, lru_cache
+from importlib import import_module
+from importlib.util import find_spec
 
 from django import forms
+from django.apps import apps
 from django.contrib.contenttypes.models import ContentType
 from django.urls import NoReverseMatch, Resolver404, resolve, reverse
 from django.utils.text import capfirst
@@ -226,6 +229,11 @@ def get_type(label):
 def _import_view(label):
     """The class behind a type's import page. The same as long as NetBox runs."""
     app, _dot, model = label.partition('.')
+    if app not in EXCLUDED_APPS and app in apps.app_configs:
+        # Views register themselves. A background worker has not loaded them yet, and loading all addresses is slow.
+        module = f'{apps.get_app_config(app).name}.views'
+        if find_spec(module):
+            import_module(module)
     if app in EXCLUDED_APPS or model not in registry['views'].get(app, {}):
         return None
     for view in registry['views'][app][model]:

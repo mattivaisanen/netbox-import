@@ -28,7 +28,7 @@ used. If `retention_days` is not valid, no imports are deleted. If
 `replace_netbox_import` is not valid, the standard import pages are used.
 
 A check saves all rows and rolls the changes back, so it takes about as long as
-the import: a few minutes for 1,000 devices with IP addresses. If you increase
+the import: about a minute for 1,000 devices with IP addresses. If you increase
 `max_rows`, increase `job_timeout` as well.
 
 ## Standard import pages

@@ -16,6 +16,7 @@ from utilities.forms.utils import restrict_form_fields
 
 from .access import may, require
 from .import_types import get_type
+from .known import current
 from .rowdata import add_slug
 
 #: Asked for in addition to the required fields.
@@ -98,6 +99,9 @@ def _create_one(fix, request):
             record[name] = str(field.default)
     form = view.model_form(data=record)
     restrict_form_fields(form, request.user)
+    if known := current():
+        known.remember_choices(form)
+        known.new(form.instance)
     if not form.is_valid():
         raise ValidationError([
             f'{import_type.fields[name].label if name in import_type.fields else ""}: {message}'.lstrip(': ')

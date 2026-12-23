@@ -27,7 +27,7 @@ class Masks:
         #: {4: length, 6: length} selected by the user for addresses outside all prefixes.
         self.fixed = fixed or {}
         self._vrfs = {}
-        self._found = {}
+        self._prefixes = {}
 
     def vrf(self, name):
         """The VRF with this name, or None for the global table."""
@@ -38,13 +38,21 @@ class Masks:
         return self._vrfs[name]
 
     def prefix_of(self, address, vrf):
-        key = (address, vrf.pk if vrf else None)
-        if key not in self._found:
-            prefixes = Prefix.objects.restrict(self.user, 'view').filter(
-                vrf=vrf, prefix__net_contains_or_equals=str(address),
-            ).exclude(status=PrefixStatusChoices.STATUS_CONTAINER).values_list('prefix', flat=True)
-            self._found[key] = max(prefixes, key=lambda prefix: prefix.prefixlen, default=None)
-        return self._found[key]
+        """The smallest prefix around this address, or None."""
+        key = vrf.pk if vrf else None
+        if key not in self._prefixes:
+            # {(IP version, length): {first address: prefix}}
+            self._prefixes[key] = found = {}
+            for prefix in Prefix.objects.restrict(self.user, 'view').filter(vrf=vrf).exclude(
+                    status=PrefixStatusChoices.STATUS_CONTAINER).values_list('prefix', flat=True):
+                found.setdefault((prefix.version, prefix.prefixlen), {})[prefix.first] = prefix
+        bits = 32 if address.version == 4 else 128
+        lengths = [length for version, length in self._prefixes[key] if version == address.version]
+        for length in sorted(lengths, reverse=True):
+            first = int(address) >> (bits - length) << (bits - length)
+            if prefix := self._prefixes[key][address.version, length].get(first):
+                return prefix
+        return None
 
     def with_mask(self, address, vrf):
         """(IPNetwork, where its mask came from). The second is None when the file had the mask."""

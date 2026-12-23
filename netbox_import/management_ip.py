@@ -12,6 +12,7 @@ from virtualization.models import VMInterface
 
 from . import approvals
 from .access import save
+from .taken import TakenAddresses
 
 #: Interfaces with such names carry management traffic only.
 MANAGEMENT_NAMES = ('mgmt', 'management', 'oob', 'ilo', 'idrac', 'bmc', 'ipmi')
@@ -27,15 +28,21 @@ class AddressTaken(Exception):
 
 
 class ManagementWriter:
-    def __init__(self, user, options, vrf, batch_id=None):
+    def __init__(self, user, options, vrf, known, batch_id=None):
         self.user = user
         self.vrf = vrf
+        self.known = known
         self.batch_id = batch_id
+        self.added = None  # the interface that was added last
+        self.taken = TakenAddresses()
         self.name = options.get('mgmt_interface') or 'mgmt0'
         self.type = options.get('mgmt_type') or InterfaceTypeChoices.TYPE_OTHER
 
-    def write(self, obj, data):
-        """Give `obj` what its row says. Nothing is saved for parts that are right already."""
+    def write(self, obj, data, is_new=False):
+        """
+        Give `obj` what its row says. Nothing is saved for parts that are right
+        already. Pass is_new for an object that was validated and added just now.
+        """
         mac = data.record.get('mgmt_mac')
         if not data.addresses and not mac:
             return
@@ -48,7 +55,7 @@ class ManagementWriter:
         if mac:
             self.mac(interface, mac)
         if data.notes.get('mgmt_ip') != approvals.LATER:
-            self.primary(obj, written)
+            self.primary(obj, written, is_new)
 
     def interface(self, obj, wanted):
         model = VMInterface if obj._meta.model_name == 'virtualmachine' else Interface
@@ -66,14 +73,19 @@ class ManagementWriter:
         for interface in interfaces:
             if interface.name.casefold() == name.casefold():
                 return interface
-        interface = model(**{parent: obj}, name=name)
+        interface = self.known.new(model(**{parent: obj}, name=name))
         if model is Interface:
             interface.type = self.type
             interface.mgmt_only = name.casefold().startswith(MANAGEMENT_NAMES)
-        return save(self.user, interface)
+        save(self.user, interface)
+        self.added = interface.pk
+        return interface
 
     def find_address(self, obj, network):
         """The IPAddress NetBox already has, if `obj` may use it."""
+        if network.ip not in self.taken:
+            self.taken.add(network.ip)  # this row may add it
+            return None
         found = list(IPAddress.objects.filter(address__net_host=str(network.ip), vrf=self.vrf))
         for address in found:
             if self.owner(address) == obj:
@@ -94,7 +106,7 @@ class ManagementWriter:
 
     def address(self, interface, network, given, address, data):
         if address is None:
-            address = IPAddress(address=network, vrf=self.vrf, assigned_object=interface)
+            address = self.known.new(IPAddress(address=network, vrf=self.vrf, assigned_object=interface))
             if data.dhcp:
                 address.status = 'dhcp'
             return save(self.user, address)
@@ -111,27 +123,30 @@ class ManagementWriter:
                 data.notes['mgmt_ip'] = approvals.LATER
         return address
 
-    def primary(self, obj, addresses):
+    def primary(self, obj, addresses, is_new):
         """The first address of each IP version becomes the primary one."""
-        changed = False
+        changed = []
         for version, name in ((4, 'primary_ip4'), (6, 'primary_ip6')):
             first = next((address for address in addresses if address.address.version == version), None)
             if first is not None and getattr(obj, f'{name}_id') != first.pk:
                 if not changed:
+                    if not self.known.holds_counters:
+                        # NetBox has already counted the new interface, but not in this object.
+                        obj.refresh_from_db(fields=['interface_count'])
                     obj.snapshot()
                 setattr(obj, name, first)
-                changed = True
+                changed.append(name)
         if changed:
-            self.change(obj)
+            self.change(obj, only=changed if is_new else None)
 
-    def change(self, obj):
+    def change(self, obj, only=None):
         """
         Save a changed object. Returns False when an approval plugin has stored
         the change as a request and stopped the save, which is not a failure.
         """
         last_request = approvals.last_request(self.batch_id)
         try:
-            save(self.user, obj)
+            save(self.user, obj, only)
         except ValidationError:
             if not approvals.is_waiting(self.batch_id, last_request):
                 raise
@@ -139,15 +154,16 @@ class ManagementWriter:
         return True
 
     def mac(self, interface, text):
+        is_new = interface.pk == self.added
         current = interface.primary_mac_address
         if current is not None and str(current.mac_address).upper() == text:
             return
         mac = next((mac for mac in interface.mac_addresses.all() if str(mac.mac_address).upper() == text), None)
         if mac is None:
-            mac = save(self.user, MACAddress(mac_address=text, assigned_object=interface))
+            mac = save(self.user, self.known.new(MACAddress(mac_address=text, assigned_object=interface)))
         interface.snapshot()
         interface.primary_mac_address = mac
-        self.change(interface)
+        self.change(interface, only=['primary_mac_address'] if is_new else None)
 
 
 def taken_text(exc):

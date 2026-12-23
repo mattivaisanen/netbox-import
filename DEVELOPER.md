@@ -30,6 +30,32 @@ checked together. After 30 minutes, everything is checked again.
 An import saves the rows once more and does not trust the check. A row that
 fails after all stays in the import with its problem.
 
+## Speed
+
+NetBox validates and saves one object at a time. On its own, it asks the
+database about 100 questions for a device with an interface, an IP address and
+a MAC address. The answer to most of them is already known: the import has just
+read the site, or has just created the device that is asked about.
+
+- `known.py` remembers this during one check or import. It follows every
+  statement that writes, so that it only answers what cannot have changed. It
+  also writes the change log, counters, search index and config contexts for
+  many objects at once.
+- `hooks.py` lets Django and NetBox use it. Outside a check or an import, the
+  functions in it do nothing.
+- `taken.py` asks once which names and IP addresses of the file exist already.
+
+NetBox's own validation still runs for every new or changed object. Two parts are
+left out because their answer is known:
+
+- If NetBox has no such name, NetBox does not search for it again. The database
+  still rejects a second one.
+- A new device that is saved again with its primary IP address has just been
+  validated, so only the address is.
+
+When you change something here, import the same file with and without your
+change, and compare all tables.
+
 ## Fixes
 
 A fix answers a group of problems. The list on the import is applied to the
@@ -54,14 +80,32 @@ in the address. It looks at the view and not at the address, so types of other
 plugins work too. Only visits are caught: data sent to the page still reaches
 NetBox. `?netbox=1` opens the original page.
 
-## Private NetBox functions
+## Private and replaced functions
+
+The plugin uses this private function of NetBox:
 
 | Function | Used in | Why |
 | --- | --- | --- |
 | `BulkImportView._save_object` | `additions.py`, `runner.py` | Saves the parts of an object, such as the interfaces of a device type, as NetBox's own import page does |
 
-Everything else is NetBox's public code, such as `BulkImportView.save_object`
-and the import forms. Check `_save_object` with every NetBox minor version.
+`hooks.py` replaces these functions. Each one calls the original when no check or
+import is running. If its parameters have changed, the original stays in place,
+a warning is logged, and imports take longer.
+
+| Function | What changes during an import |
+| --- | --- |
+| Django: `ForeignKey.validate` | Asks only once if an object exists |
+| Django: `QuerySet._fetch_all`, `exists`, `iterator` | Do not ask for what is known |
+| Django: `Model._do_insert` | Collects change log entries, and returns all columns of a new object |
+| NetBox: `extras.signals.invalidate_config_context_for_objects` | New objects are handled together at the end |
+| NetBox: `utilities.counters.update_counter`, `_flush_counter_updates` | Counters of new objects are written together |
+
+`known.py` also reads `run_on_commit` of Django's database connection and the mark
+`_netbox_search_flush_batch` that `netbox.search.deferred` sets there. Without the
+mark, the search index is updated once for each row.
+
+Check these with every NetBox minor version: run the tests, and look for the
+warning "is not the expected function" in the log.
 
 ## Working with netbox-change-approval
 
