@@ -53,6 +53,10 @@ class RowData:
     addresses: list = dataclasses.field(default_factory=list)
     #: Lists of parts: {'interfaces': [{...}]}.
     parts: dict = dataclasses.field(default_factory=dict)
+    #: Name for a new management interface, from the VLAN of the prefix. Blank without one.
+    vlan_name: str = ''
+    #: Name of the interface that got the management address.
+    interface_name: str = ''
     dhcp: bool = False
     #: True when the row is imported without the address that it has in the file.
     address_left_out: bool = False
@@ -151,6 +155,7 @@ class RowBuilder:
                 if name == 'mgmt_ip':
                     data.address_left_out = bool(data.addresses)
                     data.addresses = []
+                    data.vlan_name = ''
         return data
 
     # Where the values come from
@@ -348,6 +353,10 @@ class RowBuilder:
                 data.notes[name] = source
         data.addresses = found
         data.has_mask = found[0][1]
+        if name == 'mgmt_ip' and self.options.get('mgmt_name') != 'fixed':
+            # All addresses of a row are assigned to one interface, so they must not be in different VLANs.
+            vlans = {self.masks.vlan_of(network.ip, vrf) for network, _given in found} - {None}
+            data.vlan_name = f'Vlan{vlans.pop()}' if len(vlans) == 1 else ''
         data.record[name] = ', '.join(str(network) for network, _given in found)
 
     def _long_description(self, data, text):

@@ -192,6 +192,7 @@ def shown_row(row, names, skipped, rules):
         cells.append({
             'is_cleaned': cleanup.is_same(rules.get(name), shown.get('old'), shown.get('text', '')),
             'text': shown.get('text', ''), 'old': shown.get('old'), 'changed': 'old' in shown,
+            'interface': shown.get('interface'),
             'remark': remarks.get(shown.get('note')), 'attention': shown.get('note') == SINGLE_HOST,
             'bad': name in bad,
         })

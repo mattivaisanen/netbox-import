@@ -155,8 +155,9 @@ def remembered_fixes(import_, saved, options):
 def default_options(import_type):
     return {
         'constants': {}, 'match_by': import_type.match_rules[0].key if import_type.match_rules else '',
-        'existing': 'update', 'comments': 'append', 'cell_notes': False, 'name_from': [], 'mgmt_interface': 'mgmt0',
-        'mgmt_type': InterfaceTypeChoices.TYPE_OTHER, 'mgmt_vrf': '', 'mask': 'prefix', 'remember': True, 'cleanup': {},
+        'existing': 'update', 'comments': 'append', 'cell_notes': False, 'name_from': [], 'mgmt_name': 'vlan',
+        'mgmt_interface': 'mgmt0', 'mgmt_type': InterfaceTypeChoices.TYPE_OTHER, 'mgmt_vrf': '', 'mask': 'prefix',
+        'remember': True, 'cleanup': {},
     }
 
 
@@ -172,6 +173,7 @@ def read_options(post, import_type, import_, matched):
     one_of('existing', ('update', 'skip'))
     one_of('comments', ('append', 'replace'))
     one_of('mask', ('prefix', 'host'))
+    one_of('mgmt_name', ('vlan', 'fixed'))
     one_of('mgmt_type', InterfaceTypeChoices.values())
     options['mgmt_vrf'] = post.get('mgmt_vrf', '')[:100]
     options['mgmt_interface'] = post.get('mgmt_interface', '').strip()[:64] or 'mgmt0'

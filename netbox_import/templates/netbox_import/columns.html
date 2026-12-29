@@ -129,9 +129,15 @@
         <h2 class="card-header">{% if type.has_management %}{% trans "Management IP Address" %}{% else %}{% trans "Addresses" %}{% endif %}</h2>
         <div class="card-body">
           {% if type.has_management %}
-            <label class="form-label" for="id_mgmt_interface">{% trans "Interface name" %}</label>
+            <label class="form-label" for="id_mgmt_name">{% trans "Interface name" %}</label>
+            <select id="id_mgmt_name" name="mgmt_name" class="form-select">
+              <option value="vlan">{% trans "Use the VLAN of the matching prefix" %}</option>
+              <option value="fixed"{% if options.mgmt_name == 'fixed' %} selected{% endif %}>{% trans "Always use the default name" %}</option>
+            </select>
+            <div class="form-text mb-3">{% trans "For example, Vlan100 for an IP address in a prefix with VLAN 100. An interface name in the file is always used first." %}</div>
+            <label class="form-label" for="id_mgmt_interface">{% trans "Default name" %}</label>
             <input id="id_mgmt_interface" name="mgmt_interface" class="form-control" maxlength="64" value="{{ options.mgmt_interface }}">
-            <div class="form-text mb-3">{% trans "The IP address is assigned to this interface and set as the primary IP. If the device type has a management interface, that interface is used instead. A DNS name is saved on the IP address." %}</div>
+            <div class="form-text mb-3">{% trans "Used when the prefix has no VLAN. If the device type has a management interface, that interface is used instead. The IP address is assigned to the interface and set as the primary IP. A DNS name is saved on the IP address." %}</div>
             {% if type.label == 'dcim.device' %}
               <label class="form-label" for="id_mgmt_type">{% trans "Interface type" %}</label>
               <select id="id_mgmt_type" name="mgmt_type" class="form-select">
@@ -139,6 +145,7 @@
                   <optgroup label="{{ group }}">{% for value, label in items %}<option value="{{ value }}"{% if value == options.mgmt_type %} selected{% endif %}>{{ label }}</option>{% endfor %}</optgroup>
                 {% endfor %}
               </select>
+              <div class="form-text">{% trans "Interfaces that are named after a VLAN have the type Virtual." %}</div>
             {% endif %}
             <label class="form-label mt-3" for="id_mgmt_vrf">{% trans "VRF" %}</label>
             <select id="id_mgmt_vrf" name="mgmt_vrf" class="form-select mb-3">

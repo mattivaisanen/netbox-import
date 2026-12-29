@@ -238,7 +238,8 @@ class Runner:
         return [data for data in built if data.row.number in numbers or self._rack(data) in racks]
 
     def _fingerprint(self, data, basis):
-        parts = [basis, data.record, data.comments, [str(item) for item in data.addresses], self._is_skipped(data.row),
+        parts = [basis, data.record, data.comments, [str(item) for item in data.addresses], data.vlan_name,
+                 self._is_skipped(data.row),
                  [self.groups.key(problem) for problem in data.problems],
                  # Another new object matters only to the rows that use it.
                  [fix['id'] for fix in additions.used_by(self.fixes.additions, [data])]]
@@ -255,6 +256,7 @@ class Runner:
     def _row(self, data):
         row = data.row
         row.problems, row.preview = [], {}
+        data.interface_name = ''
         if self._is_skipped(row):
             row.state = STATES.SKIPPED
             self._preview(data)
@@ -843,6 +845,8 @@ class Runner:
             preview.setdefault(name, {'text': ''})['note'] = note
         if data.dhcp and 'mgmt_ip' in self.type.fields and not data.addresses:
             preview['mgmt_ip'] = {'text': 'DHCP'}
+        if data.interface_name and data.addresses and 'mgmt_ip' in preview:
+            preview['mgmt_ip']['interface'] = data.interface_name
         for shown in preview.values():
             shown['text'] = shown['text'][:200]
             if 'old' in shown:
