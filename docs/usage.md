@@ -94,8 +94,9 @@ rows can also be filtered:
 The filter only changes what is shown. **Import** always includes all rows that
 are ready.
 
-Select the pencil at the end of a row to edit its values. Select **Skip Row** to
-leave the row out of the import.
+Select the pencil at the end of a row to edit its values. Select **Skip Row** next
+to it to leave the row out of the import, and **Include Row** to import it after
+all. The list stays in the same place, so you can go through many rows quickly.
 
 ### Existing objects
 

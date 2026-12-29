@@ -9,6 +9,7 @@ from django.views.generic import View
 
 from .. import approvals, bulk, exports, inputs
 from ..choices import RowStateChoices
+from ..fixes import Fixes
 from ..groups import describe
 from ..import_types import get_type
 from ..masks import FROM_PREFIX, SINGLE_HOST
@@ -68,6 +69,7 @@ class CheckView(StepMixin, View):
             # The rows of one problem are of little use without the column that the problem is about.
             names = [*names[:MAX_SHOWN - 1], field]
         names = names[:MAX_SHOWN]
+        skipped = Fixes(import_.fixes).skipped
         labels = [(_('All'), '', row_filter.count(), 'secondary')]
         for label, name, color in (
             (_('New'), 'new', 'secondary'), (_('Change'), 'change', 'secondary'), (_('No Change'), 'same', 'secondary'),
@@ -94,7 +96,7 @@ class CheckView(StepMixin, View):
             'search': row_filter.search, 'filters': row_filter.selects(), 'is_filtered': row_filter.is_active,
             'page_numbers': list(page.paginator.get_elided_page_range(page.number, on_each_side=2, on_ends=1)),
             'columns': [(name, import_type.fields[name].label) for name in names],
-            'rows': [shown_row(row, names) for row in page],
+            'rows': [shown_row(row, names, skipped) for row in page],
             'new': new, 'change': change, 'ready': new + change,
             'left': counts.get(RowStateChoices.PROBLEM, 0) + counts.get(RowStateChoices.UNCHECKED, 0),
             'summary': describe_plan(import_type, new, change),
@@ -120,8 +122,8 @@ def find_problem(name, found, suggested, missing, import_type, user):
     return None, None, None
 
 
-def shown_row(row, names):
-    """A row for the page: its state and one cell for every column."""
+def shown_row(row, names, skipped):
+    """A row for the page: its state, its buttons and one cell for every column. skipped: rows left out by a fix."""
     bad = {item['field'] for item in row.problems}
     remarks = {
         FROM_PREFIX: _('Mask from prefix'), SINGLE_HOST: _('No matching prefix'),
@@ -137,7 +139,14 @@ def shown_row(row, names):
             'remark': remarks.get(shown.get('note')), 'attention': shown.get('note') == SINGLE_HOST,
             'bad': name in bad,
         })
-    return {'row': row, 'cells': cells, 'can_edit': row.state not in RowStateChoices.DONE}
+    can_edit = row.state not in RowStateChoices.DONE
+    is_left_out = row.skip or row.number in skipped
+    is_skipped = is_left_out or row.state == RowStateChoices.SKIPPED
+    return {
+        'row': row, 'cells': cells, 'can_edit': can_edit, 'can_include': can_edit and is_left_out,
+        # A row can also be skipped because its object exists. That is an option of step 2, not of the row.
+        'can_skip': can_edit and not is_skipped, 'is_skipped': is_skipped,
+    }
 
 
 def describe_plan(import_type, new, change):

@@ -80,6 +80,31 @@
       button.setAttribute('aria-busy', 'true');
     }, 300);
   });
+  // After Skip Row, the list stays where it was, so that the next row is under the pointer.
+  // A row that leaves the list, such as from Problems, gives its place to the row below it.
+  const STAY = 'netbox-import-stay';
+  document.addEventListener('submit', event => {
+    if (!event.target.matches('[data-nbi-stay]')) return;
+    const row = event.target.closest('tr');
+    sessionStorage.setItem(STAY, JSON.stringify({
+      path: window.location.pathname, action: event.target.getAttribute('action').split('?')[0],
+      index: row.sectionRowIndex, top: row.getBoundingClientRect().top,
+    }));
+  });
+  const stay = JSON.parse(sessionStorage.getItem(STAY) || 'null');
+  sessionStorage.removeItem(STAY);
+  if (stay && stay.path === window.location.pathname) {
+    // After the browser has moved to the part of the page that the address names.
+    window.addEventListener('load', () => setTimeout(() => {
+      const forms = [...document.querySelectorAll('[data-nbi-stay]')];
+      const same = forms.find(form => form.getAttribute('action').split('?')[0] === stay.action);
+      const rows = document.querySelectorAll('#nbi-rows tbody tr');
+      const row = same ? same.closest('tr') : rows[Math.min(stay.index, rows.length - 1)];
+      window.scrollBy({ top: row.getBoundingClientRect().top - stay.top, behavior: 'instant' });
+      row.querySelector('[data-nbi-stay] button')?.focus({ preventScroll: true });
+    }));
+  }
+
   // Back from the next page: show the page as it was before the click.
   window.addEventListener('pageshow', event => { if (event.persisted) window.location.reload(); });
 })();

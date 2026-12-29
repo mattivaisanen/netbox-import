@@ -21,6 +21,9 @@
 .nbi-list { max-height: 24rem; overflow: auto; }
 .nbi-cell { max-width: 20rem; overflow-wrap: break-word; }
 .nbi-column { min-width: 14rem; }
+/* A skipped row is gray, also its problems. Its buttons are not, because they still work. */
+.nbi-skipped > td { background-color: var(--tblr-bg-surface-secondary); }
+.nbi-skipped > .nbi-cell, .nbi-skipped > .nbi-cell * { color: var(--tblr-secondary) !important; }
 .nbi-table, .object-list { position: relative; } /* keeps labels for screen readers inside a table that scrolls */
 
 @media (max-width: 575.98px) {

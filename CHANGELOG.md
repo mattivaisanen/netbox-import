@@ -10,6 +10,11 @@ New:
   rows.
 - The filter is kept when a row is edited or a problem is corrected.
 
+Changed:
+
+- Check Rows has a **Skip Row** button on every row, next to the pencil. Skipped
+  rows are gray and have **Include Row** instead.
+
 ## 0.1.1 (2026-12-29)
 
 Fixed:

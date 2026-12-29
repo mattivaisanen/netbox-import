@@ -467,13 +467,15 @@ class RowView(StepMixin, View):
                     if fix['kind'] == 'skip':
                         fix['rows'] = [other for other in fix['rows'] if other != row.number]
                 import_.fixes = [fix for fix in import_.fixes if fix['kind'] != 'skip' or fix['rows']]
+            # Shown at once, also when a large file is checked again later.
+            row.state = RowStateChoices.SKIPPED if row.skip else RowStateChoices.UNCHECKED
         else:
             _type, current = self.current(request, import_, row)
             for name, before in current.items():
                 text = request.POST.get(f'field-{name}')
                 if text is not None and text.strip().replace('\r\n', '\n') != before.strip():
                     row.edits[name] = text.strip()
-        row.save(update_fields=['edits', 'skip'])
+        row.save(update_fields=['edits', 'skip', 'state'])
         import_.is_checked = False
         import_.save(update_fields=['is_checked', 'fixes'])
         if import_.rows.count() > get_number('background_rows'):
