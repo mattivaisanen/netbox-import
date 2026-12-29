@@ -8,7 +8,9 @@ How the plugin works and why, for anyone changing it.
    are emptied here, before anything is stored.
 2. `import_types.py` lists what can be imported. Every type with a
    `bulk_import` view in NetBox's registry is there, with the fields of that
-   view's form. So required fields and validation are NetBox's own.
+   view's form. So required fields and validation are NetBox's own. A view that
+   only knows its model per request, such as the one of NetBox Custom Objects, is
+   left out.
 3. `columns.py` matches column names to fields, with `words.py` and NetBox's
    translation files. Values decide between several meanings.
 4. `rowdata.py` builds the values of a row: cells, edits, values for every row,

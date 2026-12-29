@@ -219,10 +219,18 @@ class ImportType:
         return sorted(names, key=lambda name: order.get(name, len(order)))
 
 
+def has_fixed_type(view_class):
+    """
+    False for an import page that serves several types, such as the one of a
+    plugin for custom objects. Its model and form are only known per request.
+    """
+    return view_class.queryset is not None and view_class.model_form is not None
+
+
 def get_type(label):
     """The ImportType of 'app.model', or None."""
     view_class = _import_view(str(label))
-    return ImportType(view_class) if view_class else None
+    return ImportType(view_class) if view_class and has_fixed_type(view_class) else None
 
 
 @lru_cache(maxsize=None)

@@ -4,7 +4,7 @@ from unittest import mock
 
 from django.contrib.contenttypes.models import ContentType
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import TestCase, override_settings
+from django.test import RequestFactory, TestCase, override_settings
 from django.urls import reverse
 from openpyxl import Workbook, load_workbook
 
@@ -23,8 +23,11 @@ from dcim.models import (
 )
 from extras.models import CachedValue
 from ipam.models import IPAddress, Prefix
+from netbox.registry import registry
+from netbox.views.generic import BulkImportView
 from users.models import ObjectPermission, User
 
+from ..middleware import ImportPageMiddleware
 from ..models import Import, SavedMatch
 from ..runner import Runner
 
@@ -302,6 +305,21 @@ class ReplaceTest(ImportTestCase):
         permission.users.set([user])
         self.client.force_login(user)
         self.assertEqual(self.client.get(reverse('dcim:device_bulk_import')).status_code, 200)
+
+    def test_import_page_without_a_fixed_type(self):
+        """Plugins can have one import page for several types. It must not break the pages of this plugin."""
+        class SharedImportView(BulkImportView):
+            queryset = None
+
+        views = {'shared': [{'name': 'bulk_import', 'view': SharedImportView}]}
+        with mock.patch.dict(registry['views']['dcim'], views):
+            page = self.client.get(self.page('import_new'))
+        self.assertEqual(page.status_code, 200)
+        self.assertNotContains(page, 'dcim.shared')
+        # A visit to the page itself is left to the other plugin.
+        request = RequestFactory().get('/')
+        request.user = self.admin
+        self.assertIsNone(ImportPageMiddleware(None).process_view(request, SharedImportView.as_view(), (), {}))
 
     def test_exported_ids(self):
         device = self.device('old-name')
