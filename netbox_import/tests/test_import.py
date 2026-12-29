@@ -121,6 +121,20 @@ class FlowTest(ImportTestCase):
         self.client.post(self.page('import_undo', import_))
         self.assertFalse(Device.objects.exists() or Interface.objects.exists() or IPAddress.objects.exists())
 
+    def test_skip_from_the_list(self):
+        rows = [[f'sw-{number}', 'Nowhere', 'Acme', 'Switch 24', 'Access', 'active', None, None] for number in (1, 2)]
+        import_, _page = self.check(*rows)
+        for limit in (50, 1):  # a large file is not checked again after every click
+            with self.subTest(limit=limit), mock.patch('netbox_import.views.fixes.get_number', return_value=limit):
+                url = f'{self.page("import_row", import_, number=2)}?state=problem&page=1'
+                page = self.client.post(url, {'action': 'skip'}, follow=True)
+                self.assertEqual(page.context['state'], 'problem')  # still the same part of the list
+                self.assertEqual([item['row'].number for item in page.context['rows']], [3])
+                page = self.client.get(self.page('import_check', import_), {'state': 'skipped'})
+                self.assertContains(page, 'Include row 2')
+                self.client.post(url, {'action': 'use'})
+                self.assertFalse(import_.rows.filter(state='skipped').exists())
+
     def test_undo_keeps_later_work(self):
         import_, _page = self.check(['sw-1', 'Birch Hall', 'Acme', 'Switch 24', 'Access', 'active', None, None])
         self.import_rows(import_)

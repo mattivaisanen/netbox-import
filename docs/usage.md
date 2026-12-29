@@ -82,8 +82,9 @@ Every correction can be undone. Files with more than 50 rows are checked in the
 background. This takes about 20 seconds for 500 devices with IP addresses.
 Correct all problems first, and then select **Check Again**.
 
-Select the pencil at the end of a row to edit its values. Select **Skip Row** to
-leave the row out of the import.
+Select the pencil at the end of a row to edit its values. Select **Skip Row** next
+to it to leave the row out of the import, and **Include Row** to import it after
+all. The list stays in the same place, so you can go through many rows quickly.
 
 ### Existing objects
 

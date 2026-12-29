@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+Changed:
+
+- Check Rows has a **Skip Row** button on every row, next to the pencil. Skipped
+  rows have **Include Row** instead.
+
 ## 0.1.1 (2026-12-29)
 
 Fixed:

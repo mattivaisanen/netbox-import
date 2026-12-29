@@ -1,10 +1,12 @@
 """Step 3: the answers to problems."""
 import uuid
+from urllib.parse import urlencode
 
 from django.contrib import messages
 from django.core.exceptions import ValidationError
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils.text import capfirst
 from django.utils.translation import gettext as _
 from django.utils.translation import ngettext
@@ -18,6 +20,9 @@ from ..masks import SINGLE_HOST, Masks
 from ..rowdata import RowBuilder
 from ..settings import get_number
 from .shared import StepMixin, check, steps, subtitle, whole_number
+
+#: What the address of Check Rows says about the list: the tab, the problem and the page.
+LIST_PLACE = ('state', 'problem', 'page')
 
 
 def find_group(import_, key):
@@ -467,15 +472,20 @@ class RowView(StepMixin, View):
                     if fix['kind'] == 'skip':
                         fix['rows'] = [other for other in fix['rows'] if other != row.number]
                 import_.fixes = [fix for fix in import_.fixes if fix['kind'] != 'skip' or fix['rows']]
+            # Shown at once, also when a large file is checked again later.
+            row.state = RowStateChoices.SKIPPED if row.skip else RowStateChoices.UNCHECKED
         else:
             _type, current = self.current(request, import_, row)
             for name, before in current.items():
                 text = request.POST.get(f'field-{name}')
                 if text is not None and text.strip().replace('\r\n', '\n') != before.strip():
                     row.edits[name] = text.strip()
-        row.save(update_fields=['edits', 'skip'])
+        row.save(update_fields=['edits', 'skip', 'state'])
         import_.is_checked = False
         import_.save(update_fields=['is_checked', 'fixes'])
-        if import_.rows.count() > get_number('background_rows'):
-            return redirect('plugins:netbox_import:import_check', pk=pk)
-        return check(import_, request)
+        if import_.rows.count() <= get_number('background_rows'):
+            check(import_, request)
+        # Back to the same part of the list, when the row was opened from there.
+        place = {name: request.GET[name] for name in LIST_PLACE if request.GET.get(name)}
+        url = reverse('plugins:netbox_import:import_check', args=[pk])
+        return redirect(f'{url}?{urlencode(place)}#nbi-rows' if 'page' in place else url)

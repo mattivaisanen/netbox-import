@@ -118,7 +118,14 @@
                 {% if cell.remark %}<div class="small {% if cell.attention %}text-orange{% else %}text-secondary{% endif %}">{{ cell.remark }}</div>{% endif %}
               </td>
             {% endfor %}
-            <td class="text-end">
+            <td class="text-end text-nowrap">
+              {% if item.can_skip or item.can_include %}
+                <form method="post" action="{% url 'plugins:netbox_import:import_row' pk=import.pk number=item.row.number %}?{{ place }}" class="d-inline" data-nbi-once data-nbi-stay>
+                  {% csrf_token %}
+                  {% if item.can_include %}<button type="submit" name="action" value="use" class="btn btn-sm btn-ghost-primary" aria-label="{% blocktrans with number=item.row.number %}Include row {{ number }}{% endblocktrans %}">{% trans "Include Row" %}</button>
+                  {% else %}<button type="submit" name="action" value="skip" class="btn btn-sm btn-ghost-primary" aria-label="{% blocktrans with number=item.row.number %}Skip row {{ number }}{% endblocktrans %}">{% trans "Skip Row" %}</button>{% endif %}
+                </form>
+              {% endif %}
               {% if item.can_edit %}<a class="btn btn-sm btn-ghost-primary" aria-label="{% blocktrans with number=item.row.number %}Edit row {{ number }}{% endblocktrans %}" href="{% url 'plugins:netbox_import:import_row' pk=import.pk number=item.row.number %}" hx-get="{% url 'plugins:netbox_import:import_row' pk=import.pk number=item.row.number %}" hx-target="#htmx-modal-content" data-bs-toggle="modal" data-bs-target="#htmx-modal"><i class="mdi mdi-pencil" aria-hidden="true"></i></a>{% endif %}
             </td>
           </tr>
