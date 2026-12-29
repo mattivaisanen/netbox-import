@@ -270,6 +270,11 @@ def available_types(user):
             import_type = get_type(f'{app}.{model}')
             if import_type and import_type.can_add(user):
                 found[import_type.label] = str(import_type)
+    # Devices and virtual machines both have "Interfaces". The name of the app tells them apart.
+    names = list(found.values())
+    for label, name in found.items():
+        if names.count(name) > 1:
+            found[label] = f'{name} ({apps.get_app_config(label.split(".")[0]).verbose_name})'
     main = [(label, found.pop(label)) for label in MAIN_TYPES if label in found]
     others = sorted(found.items(), key=lambda item: item[1])
     return [(_('Common Types'), main), (_('Other Types'), others)]

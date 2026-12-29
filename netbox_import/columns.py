@@ -25,6 +25,8 @@ MATCHED = 'matched'
 REMEMBERED = 'remembered'
 UNSURE = 'unsure'
 IGNORED = 'ignored'
+#: No field fits, so the values are kept in Comments.
+TO_COMMENTS = 'comments'
 
 #: Fields whose existing values can explain a column with an unknown name.
 VALUE_FIELDS = ('site', 'device_type', 'role', 'manufacturer', 'location', 'rack', 'platform', 'tenant', 'cluster')
@@ -36,6 +38,8 @@ FORM_FIELDS = ('mgmt_ip', 'mgmt_mac', 'address', 'mac_address')
 CLEAR, FEW = 0.8, 0.2
 #: Fields for any text. A role or site in them is no reason for doubt.
 FREE_TEXT = ('description', 'comments')
+#: Only virtual machines have these. Without them, a list of hosts is taken for devices, which are far more common.
+VM_FIELDS = {'cluster', 'vcpus', 'memory', 'disk'}
 #: How much a misspelled column name must look like the right one, from 0 to 1.
 SPELLING = 0.8
 
@@ -211,7 +215,31 @@ def suggest(import_type, headers, rows, user, saved=None):
         field = _misspelled(name, {text: fields[0] for text, fields in names.items() if fields[0] not in used})
         if field and not (field in FORM_FIELDS and not known_part(import_type.fields[field], samples[index], user)):
             take(index, field, UNSURE)
+    # What fits no field is not lost.
+    if 'comments' in import_type.fields:
+        for index, match in enumerate(result):
+            if not match['field'] and samples[index] and not _is_row_number(index, rows):
+                take(index, 'comments', TO_COMMENTS)
     return result
+
+
+def _is_row_number(index, rows):
+    """True for a column that only counts the rows: 1, 2, 3."""
+    cells = [row[index] for row in rows if row[index]]
+    return len(cells) > 1 and cells[0] in ('0', '1') and \
+        cells == [str(number) for number in range(int(cells[0]), int(cells[0]) + len(cells))]
+
+
+def is_for_comments(header):
+    """True for a column that is called Comments, Notes or similar."""
+    return words.simplify(header) in {words.simplify(word) for word in ('comments', *words.FIELDS['comments'])}
+
+
+def state_of(header, name):
+    """The state of a column that the user has matched."""
+    if name == 'comments' and not is_for_comments(header):
+        return TO_COMMENTS
+    return MATCHED if name else IGNORED
 
 
 def _samples(headers, rows):
@@ -345,6 +373,11 @@ def guess_type(headers, allowed):
         score = len(fields) - len(missing) - sum(name not in names for name in simple)
         if score > best_score:
             best, best_score = label, score
+    if best == 'virtualization.virtualmachine' and 'dcim.device' in allowed:
+        vm_names = {words.simplify(word) for word in words.FIELDS['virtual_machine']}
+        names = _names(get_type(best))
+        if not simple & vm_names and not any(VM_FIELDS & set(names.get(name, ())) for name in simple):
+            return 'dcim.device'
     return best
 
 

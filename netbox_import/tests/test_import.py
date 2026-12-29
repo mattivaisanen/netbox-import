@@ -27,6 +27,7 @@ from netbox.registry import registry
 from netbox.views.generic import BulkImportView
 from users.models import ObjectPermission, User
 
+from ..columns import guess_type
 from ..middleware import ImportPageMiddleware
 from ..models import Import, SavedMatch
 from ..runner import Runner
@@ -60,10 +61,10 @@ class ImportTestCase(TestCase):
     def page(self, name, import_=None, **kwargs):
         return reverse(f'plugins:netbox_import:{name}', kwargs={'pk': import_.pk, **kwargs} if import_ else kwargs)
 
-    def check(self, *rows, headers=HEADERS, name='list.xlsx', content=None, label='', **options):
+    def check(self, *rows, headers=HEADERS, name='list.xlsx', content=None, label='dcim.device', **options):
         """Go through steps 1 and 2 the way a browser does. Returns the import and the Check Rows page."""
         file = SimpleUploadedFile(name, content or excel(headers, *rows))
-        shown = self.client.post(f'{self.page("import_new")}?type={label}', {'file': file}, follow=True).context
+        shown = self.client.post(self.page('import_new'), {'file': file, 'type': label}, follow=True).context
         import_ = Import.objects.latest('pk')
         columns = self.client.post(self.page('import_file', import_), {
             'shown_sheet': shown['index'], 'sheet': shown['index'], 'type': shown['type'],
@@ -294,6 +295,29 @@ class FileTest(ImportTestCase):
             ['sw-1', 'Birch Hall', 'AB177', '02:00:5e:10:00:01'], headers=['Nmae', 'Site', 'Serial', 'MAC'])
         self.assertEqual(import_.options['columns'], ['name', 'site', 'serial', 'mgmt_mac'])
 
+    def test_columns_without_a_field(self):
+        """They go to Comments, except a column that only counts the rows."""
+        head = ['No', *HEADERS[:6], 'Switch', 'Switch port', 'Password']
+        rows = [[number, f'sw-{number}', 'Birch Hall', 'Acme', 'Switch 24', 'Access', 'active', 'core-1', port, 'x']
+                for number, port in ((1, 'port 7'), (2, None))]
+        import_, _page = self.check(*rows, headers=head)
+        self.assertEqual(import_.options['columns'][0], '')
+        self.assertEqual(import_.options['columns'][-3:], ['comments', 'comments', ''])
+        self.import_rows(import_)
+        self.assertEqual(dict(Device.objects.values_list('name', 'comments')), {
+            'sw-1': 'Switch: core-1\n\nSwitch port: port 7', 'sw-2': 'Switch: core-1'})
+
+    def test_object_type_is_selected_first(self):
+        page = self.client.post(self.page('import_new'), {'cells': 'Name\tIP\nsw-1\t192.0.2.1'})
+        self.assertContains(page, 'Select an object type.')
+        self.assertContains(page, 'Interfaces (Virtualization)')  # not the ones of devices
+        self.assertContains(page, 'sw-1')  # nothing has to be pasted again
+        self.assertFalse(Import.objects.exists())
+        # A list of hosts is about devices, unless something in it is only true for virtual machines.
+        allowed = {'dcim.device', 'virtualization.virtualmachine'}
+        self.assertEqual(guess_type(['Hostname', 'IP', 'MAC'], allowed), 'dcim.device')
+        self.assertEqual(guess_type(['Hostname', 'IP', 'RAM'], allowed), 'virtualization.virtualmachine')
+
     def test_sheets_with_different_columns(self):
         book = Workbook()
         book.active.title = 'Sites'
@@ -322,7 +346,8 @@ class FileTest(ImportTestCase):
     def test_bad_input_is_no_server_error(self):
         for name, content in (('a.xlsx', b'PK\x03\x04no'), ('a.json', b'{'), ('a.exe', b'\0\1'), ('a.csv', b'a;b\n')):
             file = SimpleUploadedFile(name, content)
-            self.assertEqual(self.client.post(self.page('import_new'), {'file': file}, follow=True).status_code, 200)
+            self.assertEqual(self.client.post(
+                self.page('import_new'), {'file': file, 'type': 'dcim.device'}, follow=True).status_code, 200)
         import_, _page = self.check(['sw-1', 'Nowhere', 'Acme', 'Switch 24', 'Access', 'active', None, None])
         for text in ('²', '-1', '9' * 30, 'x'):
             page = self.client.get(self.page('import_check', import_), {'page': text, 'state': text, 'problem': text})
@@ -380,9 +405,10 @@ class ReplaceTest(ImportTestCase):
     def test_device_type_file_with_interfaces(self):
         text = ('manufacturer: Acme\nmodel: Switch 96\nslug: switch-96\nu_height: 2\ninterfaces:\n'
                 '  - {name: port1, type: 1000base-t}\n  - {name: port2, type: 1000base-t}\n')
-        url = self.page('import_new') + '?type=dcim.devicetype'
+        url = self.page('import_new')
         for state in ('new', 'same'):
-            shown = self.client.post(url, {'file': SimpleUploadedFile('a.yaml', text.encode())}, follow=True).context
+            shown = self.client.post(url, {
+                'file': SimpleUploadedFile('a.yaml', text.encode()), 'type': 'dcim.devicetype'}, follow=True).context
             import_ = Import.objects.latest('pk')
             self.assertEqual(shown['type'], 'dcim.devicetype')
             columns = self.client.post(self.page('import_file', import_), {

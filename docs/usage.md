@@ -6,15 +6,20 @@ has four steps. You can leave the page at any time and continue later from
 
 ## 1. Add File
 
-Add a file, or paste cells that you have copied from a spreadsheet. If NetBox has
-data sources, you can also select one of their files. The plugin suggests the
-object type, the sheet and the header row. Change them if they are not correct.
+Select the object type first, for example **Devices**. It sets which NetBox fields
+the columns can be matched to. The Import buttons on NetBox's own lists select it
+for you.
+
+Then add a file, or paste cells that you have copied from a spreadsheet. If NetBox
+has data sources, you can also select one of their files. The plugin suggests the
+sheet and the header row. Change them if they are not correct.
 
 Each sheet of an Excel file is imported separately, with its own object type and
 columns. After the import, the other sheets are listed on the result page. Select
-**Import Sheet** to continue with one of them.
+**Import Sheet** to continue with one of them. Its object type is suggested based on
+the column names.
 
-You can also download an Excel template. It has a column for each NetBox field,
+You can also download an Excel template for the selected object type. It has a column for each NetBox field,
 with required fields first, and lists of allowed values.
 
 When the file is read:
@@ -37,7 +42,16 @@ to.
 | Matched | The column name identifies the field. |
 | Remembered | The match comes from a previous file with the same columns. |
 | Needs Review | The column name is ambiguous or misspelled, the match is based on the values only, or the values do not fit the column name. |
+| To Comments | The column does not fit another field, so its values are added to Comments. |
 | Not Imported | The column is not used. |
+
+All fields of the object type are in the list. If a field is missing, select
+**Change Object Type**.
+
+Columns that do not fit a field are added to Comments, with the column name before
+each value. Select **Do not import** to leave a column out. Columns that only
+number the rows, and columns without values, are not imported. Some types, such as
+interfaces, have no comments. Their unmatched columns are not imported.
 
 If the values clearly belong to another field than the column name suggests, such
 as MAC addresses in a column called "Serial", the plugin suggests that field and

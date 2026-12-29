@@ -21,9 +21,13 @@
   {% csrf_token %}
   <div class="row">
     <div class="col-12 col-xl-8">
-      <div class="card mb-3" data-nbi-columns>
+      <div class="card mb-3 nbi-columns" data-nbi-columns>
         <h2 class="card-header"><span>{% trans "Columns" %} <span class="badge text-bg-secondary ms-1">{{ rows|length }}</span></span></h2>
-        <div class="table-responsive">
+        <div class="card-body border-bottom d-flex justify-content-between align-items-center flex-wrap gap-2">
+          <div>{% trans "Object type" %}: <strong>{{ type }}</strong>. {% trans "The NetBox fields in the list depend on the object type." %}</div>
+          <a href="{% url 'plugins:netbox_import:import_file' pk=import.pk %}">{% trans "Change Object Type" %}</a>
+        </div>
+        <div>
           <table class="table table-hover object-list nbi-table">
             <thead><tr>
               <th scope="col">{% trans "Column In File" %}</th><th scope="col">{% trans "Sample Values" %}</th>
@@ -45,6 +49,7 @@
                     <span class="badge text-bg-green" data-nbi-state="matched"{% if row.state != 'matched' %} hidden{% endif %}>{% trans "Matched" %}</span>
                     <span class="badge text-bg-green" data-nbi-state="remembered"{% if row.state != 'remembered' or not row.field %} hidden{% endif %}>{% trans "Remembered" %}</span>
                     <span class="badge text-bg-yellow" data-nbi-state="unsure"{% if row.state != 'unsure' %} hidden{% endif %}>{% trans "Needs Review" %}</span>
+                    <span class="badge text-bg-blue" data-nbi-state="comments"{% if row.state != 'comments' %} hidden{% endif %}>{% trans "To Comments" %}</span>
                     <span class="badge text-bg-gray" data-nbi-state="ignored"{% if row.field %} hidden{% endif %}>{% trans "Not Imported" %}</span>
                   </td>
                 </tr>
@@ -143,6 +148,7 @@
       <div class="card mb-3" data-nbi-needs="comments"{% if cell_note_count %} data-nbi-always{% endif %}>
         <h2 class="card-header">{% trans "Comments" %}</h2>
         <div class="card-body">
+          <p class="text-secondary">{% trans "Columns that do not fit another field are added to Comments, with the column name before each value." %}</p>
           <label class="form-check"><input class="form-check-input" type="radio" name="comments" value="append"{% if options.comments != 'replace' %} checked{% endif %}><span class="form-check-label">{% trans "Add to the existing comments" %}</span></label>
           <label class="form-check mb-0"><input class="form-check-input" type="radio" name="comments" value="replace"{% if options.comments == 'replace' %} checked{% endif %}><span class="form-check-label">{% trans "Replace the existing comments" %}</span></label>
           {% if cell_note_count %}
