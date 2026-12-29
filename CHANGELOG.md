@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.6.0 (2026-12-29)
+## 0.7.0 (2026-12-29)
 
 New:
 
@@ -12,6 +12,15 @@ Fixed:
 
 - A value that is entered in Edit Row is used, also when the field was left blank for
   that row before.
+
+## 0.6.0 (2026-12-29)
+
+New:
+
+- A new management interface is named after the VLAN of the prefix that contains its
+  IP address, such as Vlan100, and has the type Virtual. Check Rows shows the name. A
+  name in the file is always used first. To keep one name for all rows, select
+  "Always use the default name" on Match Columns.
 
 ## 0.5.0 (2026-12-29)
 

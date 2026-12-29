@@ -63,8 +63,7 @@ The other settings on the page:
 - **Existing Devices**, or the name of the type that you import, sets how
   existing objects are matched, and whether they are updated or skipped.
 - **Management IP Address** sets the interface that the address is assigned to. A
-  DNS name is saved on this address.
-  If the device type has a management interface, that interface is used.
+  DNS name is saved on this address. See [Management interfaces](#management-interfaces).
 - **Names** creates a name from two columns when the file has no names.
 - **Comments** adds the new text to the existing comments, or replaces them. If
   several columns are matched to Comments, each text starts with the column name.
@@ -240,6 +239,27 @@ prefix contains it, `/32` is used, or `/128` for IPv6. The page lists the networ
 without a prefix, and you can set another mask for all of these addresses.
 
 If the cell contains `DHCP`, no address is assigned.
+
+### Management interfaces
+
+In a list of devices or virtual machines, each IP address is assigned to an interface.
+Check Rows shows the name of the interface below the address. The first of these that
+applies is used:
+
+1. The interface that has the address in NetBox already
+2. The interface name in the file
+3. The interface for the VLAN of the smallest prefix that contains the address, such as
+   `Vlan100`
+4. The management interface of the device type, or the default name on Match Columns
+
+For step 3, a device that has a primary IP address keeps the interface of that address,
+unless the interface is named after another VLAN. An existing interface with a similar
+name, such as `VLAN 100` or `vl100`, is used instead of adding a second one. If the
+smallest prefix has no VLAN, larger prefixes around it are not searched. If the addresses
+of a row are in different VLANs, none of them is used.
+
+New VLAN interfaces have the type Virtual. To use the default name for all rows, select
+**Always use the default name** on Match Columns.
 
 ### DNS names
 

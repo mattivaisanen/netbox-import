@@ -189,6 +189,7 @@ def shown_row(row, names, skipped):
         shown = row.preview.get(name, {})
         cells.append({
             'text': shown.get('text', ''), 'old': shown.get('old'), 'changed': 'old' in shown,
+            'interface': shown.get('interface'),
             'remark': remarks.get(shown.get('note')), 'attention': shown.get('note') == SINGLE_HOST,
             # After Edit Rows, the problem may be solved. The next check knows.
             'bad': name in bad and row.state != RowStateChoices.UNCHECKED,
