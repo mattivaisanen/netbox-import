@@ -11,6 +11,8 @@ Fixed:
 
 - Sites, roles, device types and other objects that are added in Check Rows can be
   selected for the rows that have none, and in Edit Row.
+- The first click on Use For Rows works. The button moved to another line when a value
+  was selected, so the click was lost.
 - A device type that is selected or added for rows without one is also used when
   the rows have another manufacturer or a different spelling of it.
 
