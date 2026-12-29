@@ -21,6 +21,8 @@ from .places import Places
 
 #: Most existing names compared for a suggestion.
 MAX_CANDIDATES = 20000
+#: Different values listed for one device type. More usually means that the column is about single devices.
+MAX_VALUES = 4
 
 
 class Groups:
@@ -274,6 +276,17 @@ def describe(group, import_type, user):
         shown['title'] = _('The description is too long')
         shown['text'] = rows + ' ' + _('NetBox accepts up to 200 characters.')
         shown.update(is_long=True, can_edit=count == 1, can_skip=False, has_comments='comments' in import_type.fields)
+    elif kind == 'lifecycle':
+        shown['title'] = _('{field} has different values for device type {name}').format(
+            field=label, name=' '.join(filter(None, group['scope'])))
+        listed = [ngettext('{value} ({count} row)', '{value} ({count} rows)', number).format(
+            value=text[:60], count=number) for text, number in details['values']]
+        shown['text'] = _(
+            'All devices of a type share the same hardware lifecycle. Values in the file: {values}.').format(
+            values=', '.join(listed[:MAX_VALUES]) + (' …' if len(listed) > MAX_VALUES else ''))
+        shown.update(lifecycle_values=[text for text, _number in details['values'][:MAX_VALUES]], can_blank=True,
+                     can_skip=False)
     elif label and kind != 'permission':
         shown['title'] = f'{label}: {group["message"]}'
+        shown['can_blank'] = kind == 'value' and info.kind == 'date' and not info.required
     return shown

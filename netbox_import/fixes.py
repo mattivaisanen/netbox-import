@@ -15,6 +15,7 @@ taken back alone. Fixes made with one click share a `bundle` and are listed as o
 - long:    what to do with a description that is too long. {field, how}
 - remark:  remarks in the wrong column. {field, values, how: comments, blank or keep}
 - rack_location: use the location that the rack has in NetBox. {}
+- lifecycle: the value for a device type that has several in the file. {field, type: [manufacturer, model], value}
 - mask:    the mask of addresses without one and without a prefix. {ipv4, ipv6}
 """
 import uuid
@@ -38,6 +39,8 @@ class Fixes:
         #: {(field, text): what to do with it}
         self.remarks = {}
         self.rack_location = False
+        #: {(field, manufacturer, model): value}
+        self.lifecycle = {}
         self.additions = []
         for fix in fixes:
             kind = fix['kind']
@@ -61,6 +64,8 @@ class Fixes:
                 self.remarks.update({(fix['field'], text): fix['how'] for text in fix['values']})
             elif kind == 'rack_location':
                 self.rack_location = True
+            elif kind == 'lifecycle':
+                self.lifecycle[(fix['field'], *fix['type'])] = fix['value']
             elif kind == 'mask':
                 self.masks.update({4: fix.get('ipv4'), 6: fix.get('ipv6')})
 

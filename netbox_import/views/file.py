@@ -74,7 +74,7 @@ class TemplateView(ConditionalLoginRequiredMixin, PermissionRequiredMixin, View)
         label = request.GET.get('type', '')
         if label not in allowed_labels(request.user):
             raise Http404
-        return exports.template(get_type(label), request.user)
+        return exports.template(get_type(label, request.user), request.user)
 
 
 class SheetView(StepMixin, View):

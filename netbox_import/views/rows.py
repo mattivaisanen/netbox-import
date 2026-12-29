@@ -64,8 +64,9 @@ class CheckView(StepMixin, View):
         names = import_type.column_order(names - {'comments', 'manufacturer', 'slug'})
         if field in names[MAX_SHOWN:]:
             # The rows of one problem are of little use without the column that the problem is about.
-            names = [*names[:MAX_SHOWN - 1], field]
-        names = names[:MAX_SHOWN]
+            names.remove(field)
+            names.insert(MAX_SHOWN - 1, field)
+        names = with_changes(names, page, field)
         skipped = Fixes(import_.fixes).skipped
         labels = [(_('All'), '', row_filter.count(), 'secondary')]
         for label, name, color in (
@@ -117,6 +118,22 @@ def read_filter(request, import_, import_type, found, lists):
     problem, keys, field = find_problem(
         request.GET.get('problem', ''), found, suggested, in_library, missing, import_type, request.user)
     return problem, field, RowFilter(import_, import_type, request.GET, keys)
+
+
+def with_changes(names, page, field):
+    """
+    The columns that fit. A changed value is always visible, so its column
+    replaces one without changes, but never `field`, which the shown problem is about.
+    """
+    changed = {name for row in page for name, shown in row.preview.items() if 'old' in shown}
+    shown, others = names[:MAX_SHOWN], names[MAX_SHOWN:]
+    for name in [name for name in others if name in changed]:
+        free = next((old for old in shown[:2:-1] if old not in changed and old != field), None)
+        if free is None:
+            break
+        shown.remove(free)
+        shown.append(name)
+    return shown
 
 
 def find_problem(name, found, suggested, in_library, missing, import_type, user):
@@ -189,6 +206,12 @@ def describe_notes(import_, import_type):
             ngettext('{count} address uses the mask of a prefix in NetBox',
                      '{count} addresses use the mask of a prefix in NetBox', count).format(count=count),
             ', '.join(result.get('mask_prefixes', {}))))
+    if count := counts.get('lifecycle'):
+        found.append((
+            ngettext('The hardware lifecycle of {count} device type is in the file',
+                     'The hardware lifecycle of {count} device types is in the file', count).format(count=count),
+            _('It is saved on the device type and applies to all devices of that type, including devices that are not '
+              'in the file.')))
     if count := counts.get('nameless'):
         found.append((
             ngettext('{count} row has no name', '{count} rows have no name', count).format(count=count),
