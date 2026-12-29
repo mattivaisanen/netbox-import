@@ -43,6 +43,22 @@
                       <option value="">{% trans "Do not import" %}</option>
                       {% for heading, fields in field_groups %}{% if heading %}<optgroup label="{{ heading }}">{% endif %}{% for field in fields %}<option value="{{ field.name }}"{% if field.name == row.field %} selected{% endif %}>{{ field.label }}{% if field.required %} *{% endif %}</option>{% endfor %}{% if heading %}</optgroup>{% endif %}{% endfor %}
                     </select>
+                    {# Shown only for fields that can be cleaned up. #}
+                    <div class="mt-2" data-nbi-for="{{ case_fields }}" hidden>
+                      <select name="case-{{ row.index }}" class="form-select form-select-sm no-ts" aria-label="{% blocktrans with name=row.header %}Letter case of {{ name }}{% endblocktrans %}">
+                        <option value="">{% trans "Keep letter case" %}</option>
+                        <option value="upper"{% if row.rule.case == 'upper' %} selected{% endif %}>{% trans "Change to uppercase" %}</option>
+                        <option value="lower"{% if row.rule.case == 'lower' %} selected{% endif %}>{% trans "Change to lowercase" %}</option>
+                      </select>
+                    </div>
+                    {% if row.has_domains or row.rule.domain %}
+                      <div class="mt-2" data-nbi-for="{{ domain_fields }}" hidden>
+                        <label class="form-check mb-1"><input class="form-check-input" type="checkbox" name="domain-{{ row.index }}" data-nbi-domain{% if row.rule.domain %} checked{% endif %}><span class="form-check-label">{% trans "Remove the domain" %}</span></label>
+                        {% if type.has_management %}
+                          <label class="form-check mb-0" data-nbi-full-name hidden><input class="form-check-input" type="checkbox" name="dns-{{ row.index }}"{% if row.rule.dns %} checked{% endif %}><span class="form-check-label">{% trans "Save the full name as the DNS name" %}</span></label>
+                        {% endif %}
+                      </div>
+                    {% endif %}
                     {% if row.note %}<div class="form-text" data-nbi-state="unsure">{{ row.note }}</div>{% endif %}
                   </td>
                   <td class="text-nowrap">

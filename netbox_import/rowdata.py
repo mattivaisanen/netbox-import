@@ -1,8 +1,8 @@
 """
 From the cells of a row to the values NetBox's import form gets.
 
-The order matters: cells, then what was typed in Edit Row, then values for
-blank fields, then fixes. Reading numbers, dates and addresses comes last.
+The order matters: cells, then what was typed in Edit Row, then the clean-up of
+cells, then values for blank fields, then fixes. Reading numbers, dates and addresses comes last.
 """
 import dataclasses
 from dataclasses import dataclass
@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from django.utils.text import slugify
 from django.utils.translation import gettext as _
 
-from . import values
+from . import cleanup, values
 from .import_types import SCOPES
 from .values import ValueProblem
 
@@ -40,6 +40,8 @@ class RowData:
     scopes: dict = dataclasses.field(default_factory=dict)
     #: True when the rack face is the same for every row, instead of in the file.
     filled_face: bool = False
+    #: {field: value in the file}, only fields that the clean-up of step 2 has changed.
+    uncleaned: dict = dataclasses.field(default_factory=dict)
     #: Fields that were blank and got the value given for all rows without one.
     defaulted: set = dataclasses.field(default_factory=set)
     #: Fields with a text that looks like a remark, but was confirmed as the value.
@@ -101,6 +103,7 @@ class RowBuilder:
         self._read_cells(data)
         self._read_edits(data)
         self._move_remarks(data)
+        self._clean_up(data)
         self._fill(data, self.options.get('constants', {}))
         self._apply_fixes(data)
         filled = set(data.record)
@@ -172,6 +175,28 @@ class RowBuilder:
                     data.original.pop('face', None)
             if how == 'comments' and not any(remark in comment for comment in data.comments):
                 data.comments.append(f'{self.names.get(name) or self.type.fields[name].label}: {remark}')
+
+    def _clean_up(self, data):
+        """Remove domains and change capitals, as selected in step 2. What was typed in Edit Row stays as it is."""
+        for name, rule in self.options.get('cleanup', {}).items():
+            text = data.original.get(name)
+            if not text or name not in self.type.fields or name in data.row.edits:
+                continue
+            if name not in data.kept and values.split_remark(self.type.fields[name], text):
+                continue  # a remark is reported as it is in the file
+            cleaned = cleanup.clean(rule, text)
+            if cleaned != text:
+                data.original[name], data.uncleaned[name] = cleaned, text
+        self._keep_full_name(data)
+
+    def _keep_full_name(self, data):
+        """The name with its domain becomes the DNS name, also when another name was typed in Edit Row."""
+        if not self.options.get('cleanup', {}).get('name', {}).get('dns') or 'mgmt_dns' in data.row.edits:
+            return
+        index = next((index for index, name in self.columns if name == 'name'), None)
+        text = data.row.values[index] if index is not None and index < len(data.row.values) else ''
+        if values.is_full_dns_name(text):
+            data.original.setdefault('mgmt_dns', text)
 
     def _fill(self, data, source):
         """Values for fields that are still blank."""

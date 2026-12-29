@@ -57,7 +57,27 @@ If the values clearly belong to another field than the column name suggests, suc
 as MAC addresses in a column called "Serial", the plugin suggests that field and
 shows a warning. Check these columns before you continue.
 
-The other settings on the page:
+### Clean up names and serial numbers
+
+Some fields have more settings below the field. Nothing is changed unless you select
+it, and the settings are remembered together with the matches.
+
+| Setting | Fields | Result |
+| --- | --- | --- |
+| Change to uppercase, Change to lowercase | Names, serial numbers, asset tags and other short texts | `sw-1` becomes `SW-1` |
+| Remove the domain | Names of devices and virtual machines, if the column has names with a domain | `sw-1.example.com` becomes `sw-1` |
+| Save the full name as the DNS name | The same, if no column is matched to the DNS name | See [DNS names](#dns-names) |
+
+- Check Rows shows the values after the change. A value that you enter in **Edit Row**
+  is used as you type it.
+- Devices in NetBox are found also when their name has the domain, or differs only in
+  uppercase and lowercase. They are then renamed, and Check Rows shows the old and new
+  name.
+- If two rows have the same name after the change, they are listed as a problem with
+  their names in the file.
+- IP addresses and names without a domain are not shortened.
+
+### Other settings
 
 - **Values For All Rows** sets a value for a field that is not in the file.
 - **Existing Devices**, or the name of the type that you import, sets how

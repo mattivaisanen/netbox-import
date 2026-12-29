@@ -244,6 +244,10 @@ def describe(group, import_type, user):
             field=label, value=value, count=len(details.get('numbers', [])))
         if len(details.get('numbers', [])) == 2:
             shown['title'] = _('{field} {value} appears twice in the file').format(field=label, value=value)
+        if in_file := details.get('in_file'):
+            # They are the same only after the clean-up, so these can be different objects.
+            shown['text'] = rows + ' ' + _('The values in the file are different: {values}.').format(
+                values=', '.join(f'"{text[:60]}"' for text in in_file[:4]))
         shown.update(is_duplicate=True, can_edit=False, can_skip=False,
                      can_clear=group['field'] in ('mgmt_ip', 'mgmt_mac'), can_allow=group['field'] == 'serial')
     elif kind == 'taken':

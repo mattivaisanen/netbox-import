@@ -64,16 +64,28 @@
   // Step 2: options that depend on a field are shown only when a column is matched to it.
   const columns = document.querySelector('[data-nbi-columns]');
   const update = () => {
-    const matched = new Set([...columns.querySelectorAll('select')].map(select => select.value));
+    const matched = new Set([...columns.querySelectorAll('select[name^="column-"]')].map(select => select.value));
     for (const part of document.querySelectorAll('[data-nbi-needs]')) {
       part.hidden = !('nbiAlways' in part.dataset) && !part.dataset.nbiNeeds.split(' ').some(name => matched.has(name));
     }
     for (const part of document.querySelectorAll('[data-nbi-lacks]')) {
       part.hidden = matched.has(part.dataset.nbiLacks);
     }
+    // The clean-up of a column depends on its own field.
+    for (const row of columns.querySelectorAll('tbody tr')) {
+      const field = row.querySelector('select[name^="column-"]').value;
+      for (const part of row.querySelectorAll('[data-nbi-for]')) {
+        part.hidden = !part.dataset.nbiFor.split(' ').includes(field);
+      }
+      const fullName = row.querySelector('[data-nbi-full-name]');
+      if (fullName) {
+        fullName.hidden = field !== 'name' || matched.has('mgmt_dns') || !row.querySelector('[data-nbi-domain]').checked;
+      }
+    }
   };
   if (columns) {
     columns.addEventListener('change', event => {
+      if (!event.target.name.startsWith('column-')) return update();
       const row = event.target.closest('tr');
       const value = event.target.value;
       const state = value === 'comments' ? 'comments' : value ? 'matched' : 'ignored';

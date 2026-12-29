@@ -13,8 +13,8 @@ How the plugin works and why, for anyone changing it.
    left out.
 3. `columns.py` matches column names to fields, with `words.py` and NetBox's
    translation files. Values decide between several meanings.
-4. `rowdata.py` builds the values of a row: cells, edits, values for every row,
-   fixes, defaults. Reading numbers, dates and addresses comes last.
+4. `rowdata.py` builds the values of a row: cells, edits, clean-up (`cleanup.py`),
+   values for every row, fixes, defaults. Reading numbers, dates and addresses comes last.
 5. `runner.py` saves the rows, each in its own savepoint.
 6. `groups.py` turns the errors into groups of equal problems. `bulk.py` puts long
    lists of suggestions and missing objects behind one button.

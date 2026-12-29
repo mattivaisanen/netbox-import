@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.0 (2026-12-29)
+
+New:
+
+- On Match Columns, names, serial numbers, asset tags and other short texts can be
+  changed to uppercase or lowercase.
+- The domain can be removed from the names of devices and virtual machines. The full
+  name can be saved as the DNS name.
+
 ## 0.4.1 (2026-12-29)
 
 Fixed:

@@ -8,9 +8,10 @@ from django.views.generic import View
 from dcim.choices import InterfaceTypeChoices
 from ipam.models import VRF
 
-from .. import columns, fixes, inputs, lifecycle
+from .. import cleanup, columns, fixes, inputs, lifecycle
 from ..import_types import get_type
 from ..models import SavedMatch
+from ..values import is_full_dns_name
 from .shared import StepMixin, check, steps, subtitle
 
 
@@ -44,10 +45,12 @@ class ColumnsView(StepMixin, View):
         return self.render(request, import_, import_type, matches, options, samples, saved)
 
     def render(self, request, import_, import_type, matches, options, samples, saved=None, error=''):
-        rows = []
+        rows, rules = [], options.get('cleanup', {})
         for index, (header, match) in enumerate(zip(import_.headers, matches)):
             found = list(dict.fromkeys(cells[index] for cells in samples if cells[index]))
-            rows.append({'index': index, 'header': header, 'samples': ', '.join(found[:3])[:80], **match})
+            rows.append({'index': index, 'header': header, 'samples': ', '.join(found[:3])[:80],
+                         'rule': rules.get(match['field'], {}), 'has_domains': any(map(is_full_dns_name, found)),
+                         **match})
         listed = {info.name for info in import_type.fields.values()}
         constants = [
             constant_input(import_type.fields[name], text, request.user)
@@ -62,6 +65,9 @@ class ColumnsView(StepMixin, View):
             'name_fields': [info for info in import_type.fields.values() if info.is_value and not info.group],
             'lifecycle_fields': ' '.join(lifecycle.names_in(import_type.fields)),
             'match_rules': import_type.match_rules,
+            'case_fields': ' '.join(name for name in import_type.fields if cleanup.has_case_option(import_type, name)),
+            'domain_fields': ' '.join(
+                name for name in import_type.fields if cleanup.has_domain_option(import_type, name)),
             'has_comments': 'comments' in import_type.fields,
             'has_name': 'name' in import_type.fields and not import_type.fields['name'].required,
             'has_address': import_type.has_management or import_type.label == 'ipam.ipaddress',
@@ -100,7 +106,7 @@ class ColumnsView(StepMixin, View):
         saved = SavedMatch.objects.restrict(request.user, 'view').filter(
             object_type=import_.object_type, signature=signature).order_by('-last_used').first()
         if saved is not None and not import_.fixes:
-            import_.fixes = remembered_fixes(import_, saved, options['columns'])
+            import_.fixes = remembered_fixes(import_, saved, options)
         if not options['remember']:
             return
         # People change their own saved matches. Those of others stay as they are.
@@ -129,14 +135,16 @@ def matches_of(import_, names):
     return [{'field': name, 'state': columns.state_of(header, name)} for header, name in zip(import_.headers, names)]
 
 
-def remembered_fixes(import_, saved, matched):
+def remembered_fixes(import_, saved, options):
     """Value fixes of earlier files, for values that this file has too."""
-    found = []
+    found, rules = [], options.get('cleanup', {})
+    matched, cells = options['columns'], list(import_.rows.values_list('values', flat=True))
     for item in saved.values:
         if item['field'] not in matched:
             continue
-        index = matched.index(item['field'])
-        count = import_.rows.filter(**{f'values__{index}': item['value']}).count()
+        index, rule = matched.index(item['field']), rules.get(item['field'], {})
+        # A fix is about the value after the clean-up.
+        count = sum(cleanup.clean(rule, row[index]) == item['value'] for row in cells if row[index])
         if count:
             text = _('"{value}" is set to {new} (remembered)').format(
                 value=item['value'], new=item['to'].get(item['field']))
@@ -148,7 +156,7 @@ def default_options(import_type):
     return {
         'constants': {}, 'match_by': import_type.match_rules[0].key if import_type.match_rules else '',
         'existing': 'update', 'comments': 'append', 'cell_notes': False, 'name_from': [], 'mgmt_interface': 'mgmt0',
-        'mgmt_type': InterfaceTypeChoices.TYPE_OTHER, 'mgmt_vrf': '', 'mask': 'prefix', 'remember': True,
+        'mgmt_type': InterfaceTypeChoices.TYPE_OTHER, 'mgmt_vrf': '', 'mask': 'prefix', 'remember': True, 'cleanup': {},
     }
 
 
@@ -174,6 +182,7 @@ def read_options(post, import_type, import_, matched):
         if name in import_type.fields and import_type.fields[name].is_value and name not in matched:
             options['constants'][name] = post.get(f'constant-{name}', '').strip()[:1000]
     options['columns'] = matched
+    options['cleanup'] = cleanup.read_options(post, import_type, matched)
     options['comment_columns'] = [
         index for index, header in enumerate(import_.headers) if columns.is_for_comments(header)]
     options['sheet_notes'] = import_.options.get('sheet_notes', {})

@@ -209,7 +209,9 @@ class Runner:
     def _names_of(self, built):
         if self.rule is None or 'name' not in self.rule.required:
             return set()
-        return {data.record['name'] for data in built if data.record.get('name')}
+        # A device can be in NetBox with the domain that the clean-up removes.
+        return {name for data in built if data.record.get('name')
+                for name in (data.record['name'], data.uncleaned.get('name')) if name}
 
     @staticmethod
     def _addresses_of(built):
@@ -511,6 +513,10 @@ class Runner:
         if self.rule is None:
             return None
         found = self._search(self.rule, data, record)
+        if not found and 'name' in self.rule.required and (full := data.uncleaned.get('name')):
+            # Saved earlier with its domain. The form is made first, because it must have the new name.
+            self._new_form(record)
+            found = self._search(self.rule, data, {**record, 'name': full}) or found
         if found is None and self.type.has_management and not record.get('name'):
             # Without a name, anything that belongs to one device only is as good.
             found = self._search_nameless(data, record)
@@ -545,6 +551,8 @@ class Runner:
                 query['address__net_host'] = str(data.addresses[0][0].ip) if data.addresses else None
             elif name == 'name':
                 query['name__iexact'] = text  # NetBox does not allow names that differ in capitals only
+            elif self._ignores_case(name):
+                query[f'{name}__iexact'] = text
             else:
                 query[name] = text
         try:
@@ -552,11 +560,16 @@ class Runner:
         except (ValueError, ValidationError):
             return []
 
+    def _ignores_case(self, name):
+        """True for a column whose capitals are changed. NetBox may have the value as it was in the file."""
+        return self.type.fields[name].model is None and 'case' in self.options.get('cleanup', {}).get(name, {})
+
     def _search_nameless(self, data, record):
         objects = self.type.model.objects
         for name in ('id', 'serial', 'asset_tag'):
             if record.get(name) and name in self.type.fields:
-                if found := list(objects.filter(**{name: record[name]})[:2]):
+                lookup = f'{name}__iexact' if self._ignores_case(name) else name
+                if found := list(objects.filter(**{lookup: record[name]})[:2]):
                     return found
         interfaces = 'interfaces'
         if mac := data.record.get('mgmt_mac'):
@@ -754,6 +767,9 @@ class Runner:
             shown = value if kind == 'address' else rows[0].record.get(name, '')
             problem = Problem('duplicate', name, shown, scope=(kind, value),
                               details={'numbers': [data.row.number for data in rows]})
+            in_file = dict.fromkeys(data.uncleaned.get(name, data.original.get(name, '')) for data in rows)
+            if len(in_file) > 1 and any(name in data.uncleaned for data in rows):
+                problem.details['in_file'] = list(in_file)
             if self.groups.key(problem) in self.fixes.allowed:
                 continue
             for data in rows:
