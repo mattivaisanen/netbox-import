@@ -244,6 +244,34 @@ class FlowTest(ImportTestCase):
         self.import_rows(import_)
         self.assertEqual(Device.objects.get().device_type.model, 'EX4300-48T')
 
+    def test_new_objects_for_rows_without_one(self):
+        """What is added for one row can be selected for rows with a blank cell, for each manufacturer."""
+        import_, page = self.check(
+            ['hub-1', 'Oak Court', 'Newco', 'Hub 9', 'Edge', 'active', None, None],
+            ['hub-2', 'Birch Hall', None, None, 'Access', 'active', None, None],
+            ['hub-3', 'Birch Hall', 'Acme', None, 'Access', 'active', None, None],
+            ['sw-4', None, 'Acme', 'Switch 24', None, 'active', None, None])
+
+        def group(kind, field, scope=()):
+            groups = self.client.get(self.page('import_check', import_)).context['groups']
+            return next(item for item in groups if (item['kind'], item['field']) == (kind, field)
+                        and (not scope or item['scope'] == list(scope)))
+
+        for field in ('site', 'role', 'device_type'):
+            key = group('missing', field)['key']
+            form = self.client.get(self.page('import_panel', import_), {'key': key, 'action': 'add'}).context
+            self.fix(import_, 'add', key, **{item['name']: item['value'] for item in form['inputs']})
+        self.assertContains(self.client.get(self.page('import_row', import_, number=3)), 'Newco Hub 9 (new)')
+        for field, scope in (('site', ()), ('role', ()), ('device_type', ['']), ('device_type', ['Acme'])):
+            shown = group('required', field, scope)
+            value = next(value for value, label in shown['input']['options'] if label.endswith('(new)'))
+            self.fix(import_, 'default', shown['key'], **{f'value-{shown["key"]}': value})
+        self.import_rows(import_)
+        self.assertEqual(
+            list(Device.objects.order_by('name').values_list('site__name', 'role__name', 'device_type__model')),
+            [('Oak Court', 'Edge', 'Hub 9'), *[('Birch Hall', 'Access', 'Hub 9')] * 2,
+             ('Oak Court', 'Edge', 'Switch 24')])
+
     def test_many_new_device_types_of_a_new_manufacturer(self):
         import_, page = self.check(*(
             [f'hub-{number}', 'Birch Hall', 'Newco', f'Z{number}Q', 'Access', 'active', None, None]

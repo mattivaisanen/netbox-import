@@ -153,6 +153,22 @@ def create(all_fixes, request, built=None):
     return failed
 
 
+def planned(import_, info, group):
+    """The additions of this import that the rows of a group could use."""
+    if info.model is None:
+        return []
+    label = info.model._meta.label_lower
+    # A new location or rack belongs to one site. A device type brings its manufacturer along.
+    return [fix for fix in import_.fixes if fix['kind'] == 'add' and fix['type'] == label
+            and (info.name == 'device_type' or list(fix['scope']) == list(group['scope']))]
+
+
+def planned_options(import_, info, group):
+    return [(f'new:{fix["id"]}', _('{name} (new)').format(
+        name=' '.join(filter(None, [fix['to'].get('manufacturer') if info.name == 'device_type' else '',
+                                    fix['to'][info.name]])))) for fix in planned(import_, info, group)]
+
+
 def used_by(wanted, built):
     """The additions that these rows need, directly or through another addition."""
     values = {(name, text) for data in built for name, text in data.record.items()}

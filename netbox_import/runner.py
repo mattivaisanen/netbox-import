@@ -39,7 +39,7 @@ from .known import Known
 from .management_ip import AddressTaken, ManagementWriter, taken_text
 from .models import Import, ImportRow, SavedMatch
 from .progress import set_progress
-from .rowdata import Problem, RowBuilder, add_slug, remark_problem
+from .rowdata import Problem, RowBuilder, add_slug, remark_problem, scope_of
 from .taken import TakenNames
 
 #: Fields that stand for the same object under another attribute.
@@ -595,8 +595,8 @@ class Runner:
         if conflict := self._rack_conflict(data, record):
             # The location of the rack will be used, so the one in the file does not have to exist.
             problems = [problem for problem in problems if problem.field not in ('rack', 'location')] + [conflict]
-        if 'manufacturer' in with_errors and (
-                'device_type' in missing or 'device_type' in with_errors and not record.get('manufacturer')):
+        if 'manufacturer' in with_errors and ('device_type' in missing or any(
+                problem.field == 'device_type' and problem.kind == 'required' for problem in problems)):
             # A device type brings its manufacturer along.
             problems = [problem for problem in problems if problem.field != 'manufacturer']
             with_errors = with_errors - {'manufacturer'}
@@ -663,7 +663,11 @@ class Runner:
         if info is None:
             return Problem('other', name, message=error_text(error))
         if error.code == 'required' and not value:
-            return Problem('required', name)
+            if name != 'device_type':
+                return Problem('required', name)
+            # Rows of different manufacturers need different answers.
+            scope = scope_of(name, data.record)
+            return Problem('required', name, scope=scope, details={'record': dict(zip(SCOPES[name], scope))})
         if error.code == 'invalid' and info.kind == 'date':
             return Problem('value', name, original, message=values.not_a_date(original))
         if name == 'face' and not value and record.get('position'):

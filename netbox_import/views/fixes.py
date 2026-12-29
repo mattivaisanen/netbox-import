@@ -10,11 +10,11 @@ from django.utils.translation import gettext as _
 from django.utils.translation import ngettext
 from django.views.generic import View
 
-from .. import additions, bulk, fixes, inputs
+from .. import additions, bulk, fixes, inputs, values
 from ..choices import RowStateChoices
 from ..groups import describe
 from ..import_types import SCOPES, get_type
-from ..library import get_library, maker_name
+from ..library import get_library, maker_name, same_maker
 from ..masks import SINGLE_HOST, Masks
 from ..rowdata import RowBuilder
 from ..settings import get_number
@@ -33,20 +33,12 @@ def rows_of(import_, key):
     return list(import_.rows.filter(problems__contains=[{'key': key}]).values_list('number', flat=True))
 
 
-def planned(import_, info, group):
-    """The additions of this import that the rows of a group could use."""
-    if info.model is None:
-        return []
-    label = info.model._meta.label_lower
-    # A new location or rack belongs to one site. A device type brings its manufacturer along.
-    return [fix for fix in import_.fixes if fix['kind'] == 'add' and fix['type'] == label
-            and (info.name == 'device_type' or list(fix['scope']) == list(group['scope']))]
-
-
-def planned_options(import_, info, group):
-    return [(f'new:{fix["id"]}', _('{name} (new)').format(
-        name=' '.join(filter(None, [fix['to'].get('manufacturer') if info.name == 'device_type' else '',
-                                    fix['to'][info.name]])))) for fix in planned(import_, info, group)]
+def new_names(import_, info, scope):
+    """[(name, label)] of the additions that a single row can use, for Edit Row."""
+    group = {'scope': scope}
+    return [(fix['to'][info.name], label) for fix, (_id, label) in zip(
+        additions.planned(import_, info, group), additions.planned_options(import_, info, group))
+        if info.name != 'device_type' or not scope[0] or scope[0] == fix['to'].get('manufacturer')]
 
 
 def library_results(text, maker):
@@ -89,7 +81,7 @@ class PanelView(StepMixin, View):
             scope = record if 'manufacturer' not in record else None
             context['input'] = inputs.build(info, 'value', '', request.user, scope=scope, by_pk=True,
                                             label=label.format(count=group['rows']),
-                                            extra=[('', '---------'), *planned_options(import_, info, group)])
+                                            extra=[('', '---------'), *additions.planned_options(import_, info, group)])
         else:
             context['inputs'] = self.add_inputs(request, info, group, record, value, data)
             if info.model._meta.label_lower == 'dcim.devicetype':
@@ -339,22 +331,29 @@ class FixView(StepMixin, View):
         if info.model is None:
             self._use(import_, group, info, {info.name: value}, dict(info.choices).get(value, value))
             return
-        for fix in planned(import_, info, group):
+        to, label = self._selected(request, import_, group, info, value)
+        if to is None:
+            messages.error(request, _('"{value}" does not exist in NetBox.').format(value=value))
+            return redirect('plugins:netbox_import:import_check', pk=import_.pk)
+        self._use(import_, group, info, to, label)
+
+    @staticmethod
+    def _selected(request, import_, group, info, value, by_pk=True):
+        """({field: text}, label) of the selected object, which can be new in this import, or (None, '')."""
+        for fix in additions.planned(import_, info, group):
             if value == f'new:{fix["id"]}':
-                self._use(import_, group, info, dict(fix['to']), fix['to'][info.name])
-                return
+                return dict(fix['to']), fix['to'][info.name]
         queryset = info.model.objects.all()
         if hasattr(queryset, 'restrict'):
             queryset = queryset.restrict(request.user, 'view')
-        obj = queryset.filter(pk=value).first() if value.isdecimal() and len(value) < 19 else None
+        obj = queryset.filter(pk=value).first() if by_pk and value.isdecimal() and len(value) < 19 else None
         obj = obj or queryset.filter(**{info.lookup: value}).first()
         if obj is None:
-            messages.error(request, _('"{value}" does not exist in NetBox.').format(value=value))
-            return redirect('plugins:netbox_import:import_check', pk=import_.pk)
+            return None, ''
         to = {info.name: str(getattr(obj, info.lookup))}
         if info.name == 'device_type':
             to['manufacturer'] = obj.manufacturer.name
-        self._use(import_, group, info, to, str(obj))
+        return to, str(obj)
 
     def fix_add(self, request, import_):
         group, info = self._group(request, import_)
@@ -378,10 +377,25 @@ class FixView(StepMixin, View):
         if group['kind'] == 'required':
             # The rows have no value that the new object could be found by, so all of them get it.
             to = made[-1]['to']
-            made.append(fixes.make('default', key=group['key'], rows=group['rows'], to=to, text=_(
-                '{name} is used where the device type was missing').format(name=to['device_type'])))
+            name = group['field']
+            label = get_type(import_.model._meta.label_lower).fields[name].label
+            made.append(fixes.make(
+                'default', key=group['key'], rows=group['rows'], to=to, **self._default_scope(group),
+                text=self._default_text(group, label, to[name])))
             self._bundle(made, made[-2]['text'])
         import_.fixes = [fix for fix in import_.fixes if fix['key'] != group['key']] + made
+
+    @staticmethod
+    def _default_scope(group):
+        """A device type is given to the rows of one manufacturer. Other values are for all rows without one."""
+        return {'field': group['field'], 'scope': group['scope']} if group['field'] == 'device_type' else {}
+
+    @staticmethod
+    def _default_text(group, field, value):
+        if any(group['scope']):
+            return _('{field} is set to {value} where it was missing for {name}').format(
+                field=field, value=value, name=group['scope'][0])
+        return _('{field} is set to {value} where it was missing').format(field=field, value=value)
 
     @staticmethod
     def _new_maker(import_, group, maker, made=()):
@@ -392,6 +406,8 @@ class FixView(StepMixin, View):
         if not maker or maker in planned or Manufacturer.objects.filter(name=maker).exists():
             return []
         original = (group['details'].get('record') or {}).get('manufacturer') or maker
+        if not same_maker(original, maker) and not values.alike(original, [maker]):
+            original = maker  # another manufacturer was selected for these rows, which says nothing about others
         return [fixes.make(
             'add', text=_('Manufacturer {name} will be added').format(name=maker), rows=group['rows'],
             field='manufacturer', value=original, scope=[], to={'manufacturer': maker}, type='dcim.manufacturer',
@@ -422,9 +438,14 @@ class FixView(StepMixin, View):
         if info is None or not value:
             messages.error(request, _('Select a value first.'))
             return redirect('plugins:netbox_import:import_check', pk=import_.pk)
-        text = _('{field} is set to {value} where it was missing').format(
-            field=info.label, value=dict(info.choices).get(value, value))
-        self._fix(import_, group, 'default', text, to={info.name: value})
+        to, label = {info.name: value}, dict(info.choices).get(value, value)
+        if info.model is not None:
+            to, label = self._selected(request, import_, group, info, value, by_pk=group['field'] == 'device_type')
+            if to is None:
+                messages.error(request, _('"{value}" does not exist in NetBox.').format(value=value))
+                return redirect('plugins:netbox_import:import_check', pk=import_.pk)
+        text = self._default_text(group, info.label, label)
+        self._fix(import_, group, 'default', text, to=to, **self._default_scope(group))
 
     def fix_skip(self, request, import_):
         group, _info = self._group(request, import_)
@@ -564,7 +585,7 @@ class RowView(StepMixin, View):
                 help_text = str(describe(group, import_type, request.user)['title'])
             scope = {other: current.get(other) for other in SCOPES.get(name, ())}
             item = inputs.build(info, f'field-{name}', value, request.user, scope=scope, help_text=help_text,
-                                extra=[('', '---------')])
+                                extra=[('', '---------'), *new_names(import_, info, list(scope.values()))])
             item['is_bad'] = name in bad
             in_use = value or name in bad or name in import_.options['columns'] or info.required
             (shown if in_use else more).append(item)

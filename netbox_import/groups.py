@@ -62,7 +62,7 @@ class Groups:
             texts.extend(text for text in problem.details['texts'] if text not in texts)
         if len(group['numbers']) < 10:
             group['numbers'].append(data.row.number)
-        if problem.kind == 'missing' and problem.field == 'device_type' and data.record.get('position'):
+        if problem.kind in ('missing', 'required') and problem.field == 'device_type' and data.record.get('position'):
             group['details']['in_rack'] = True
         return key
 
@@ -231,7 +231,9 @@ def describe(group, import_type, user):
         # A name or an address is different in every row.
         same = info is not None and info.kind in ('object', 'choice', 'boolean', 'integer', 'decimal')
         shown.update(can_set=same, suggestions=[], can_edit=count == 1 and not same)
-        if group['field'] == 'device_type':
+        if group['field'] == 'device_type' and any(group['scope']):
+            shown['title'] = _('{field} is missing for {name}').format(field=label, name=group['scope'][0])
+        if same and info.kind == 'object':
             shown.update(can_add=can_add(user, info.model), add_label=str(info.model._meta.verbose_name).title())
         if group['suggestions']:
             shown['initial'] = group['suggestions'][0]['to'][group['field']]
