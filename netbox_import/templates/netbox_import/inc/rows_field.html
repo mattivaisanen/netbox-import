@@ -1,0 +1,8 @@
+{% load i18n %}
+{% comment %}A field of Edit Rows. One that depends on another field, such as the rack on the site, is loaded again when that one changes.{% endcomment %}
+<div id="part-{{ input.id }}" class="col-12{% if not input.is_long %} col-md-6{% endif %}"{% if input.reload_on %} hx-post="{% url 'plugins:netbox_import:import_rows' pk=import.pk %}" hx-trigger="{{ input.reload_on }}" hx-select="#part-{{ input.id }}" hx-target="this" hx-swap="outerHTML"{% endif %}>
+  {% include 'netbox_import/inc/input.html' %}
+  {% if input.can_blank %}
+    <label class="form-check mt-1 mb-0"><input type="checkbox" class="form-check-input" name="blank-{{ input.field }}"{% if input.is_blank %} checked{% endif %}><span class="form-check-label">{% trans "Leave blank" %}</span></label>
+  {% endif %}
+</div>

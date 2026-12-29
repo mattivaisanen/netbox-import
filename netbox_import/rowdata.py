@@ -1,8 +1,8 @@
 """
 From the cells of a row to the values NetBox's import form gets.
 
-The order matters: cells, then what was typed in Edit Row, then the clean-up of
-cells, then values for blank fields, then fixes. Reading numbers, dates and addresses comes last.
+The order matters: cells, then what was typed in Edit Row or Edit Rows, then the
+clean-up of cells, then values for blank fields, then fixes. Reading numbers, dates and addresses comes last.
 """
 import dataclasses
 from dataclasses import dataclass
@@ -42,6 +42,8 @@ class RowData:
     filled_face: bool = False
     #: {field: value in the file}, only fields that the clean-up of step 2 has changed.
     uncleaned: dict = dataclasses.field(default_factory=dict)
+    #: Fields with a value from Edit Row or Edit Rows, which the clean-up leaves alone.
+    edited: set = dataclasses.field(default_factory=set)
     #: Fields that were blank and got the value given for all rows without one.
     defaulted: set = dataclasses.field(default_factory=set)
     #: Fields with a text that looks like a remark, but was confirmed as the value.
@@ -152,6 +154,8 @@ class RowBuilder:
                     # A rack unit means nothing without its rack.
                     for other in ('position', 'face'):
                         data.record.pop(other, None)
+                if name == 'comments':
+                    data.comments = []
                 if name == 'mgmt_ip':
                     data.address_left_out = bool(data.addresses)
                     data.addresses = []
@@ -174,8 +178,10 @@ class RowBuilder:
             data.comments.append(note)
 
     def _read_edits(self, data):
-        """Values from Edit Row replace those of the file, also with nothing."""
-        for name, text in data.row.edits.items():
+        """Values from Edit Row replace those of the file, also with nothing. Those from Edit Rows come after them."""
+        edits = {**data.row.edits, **self.fixes.edits.get(data.row.number, {})}
+        data.edited = set(edits)
+        for name, text in edits.items():
             if name == 'comments':
                 data.comments = [text] if text else []
             elif name in self.type.fields:
@@ -204,10 +210,10 @@ class RowBuilder:
                 data.comments.append(f'{self.names.get(name) or self.type.fields[name].label}: {remark}')
 
     def _clean_up(self, data):
-        """Remove domains and change capitals, as selected in step 2. What was typed in Edit Row stays as it is."""
+        """Remove domains and change capitals, as selected in step 2. Values that were entered stay as they are."""
         for name, rule in self.options.get('cleanup', {}).items():
             text = data.original.get(name)
-            if not text or name not in self.type.fields or name in data.row.edits:
+            if not text or name not in self.type.fields or name in data.edited:
                 continue
             if name not in data.kept and values.split_remark(self.type.fields[name], text):
                 continue  # a remark is reported as it is in the file
@@ -217,8 +223,8 @@ class RowBuilder:
         self._keep_full_name(data)
 
     def _keep_full_name(self, data):
-        """The name with its domain becomes the DNS name, also when another name was typed in Edit Row."""
-        if not self.options.get('cleanup', {}).get('name', {}).get('dns') or 'mgmt_dns' in data.row.edits:
+        """The name with its domain becomes the DNS name, also when another name was entered."""
+        if not self.options.get('cleanup', {}).get('name', {}).get('dns') or 'mgmt_dns' in data.edited:
             return
         index = next((index for index, name in self.columns if name == 'name'), None)
         text = data.row.values[index] if index is not None and index < len(data.row.values) else ''

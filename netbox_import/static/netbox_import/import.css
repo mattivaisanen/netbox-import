@@ -18,8 +18,13 @@
 .nbi-table td { vertical-align: middle; }
 /* Long lists inside a problem scroll, so that the next problem stays in reach. */
 .nbi-list { max-height: 24rem; overflow: auto; }
+/* Stays in reach while the user selects rows further down. */
+.nbi-bar { position: sticky; top: 0; z-index: 3; background-color: var(--tblr-bg-surface); }
+@media (min-width: 992px) { .nbi-bar { top: 3.5rem; } } /* below NetBox's own bar with the search field */
 .nbi-cell { max-width: 20rem; overflow-wrap: break-word; }
 .nbi-clean { width: 20rem; max-width: calc(100vw - 4rem); }
+/* As text and after a word joiner, so that it never wraps to a line of its own. */
+.nbi-asterisk::before { display: inline; }
 .nbi-asterisk { font-size: .625rem; vertical-align: super; cursor: help; }
 /* This table never scrolls sideways, because a scrolling table cuts off the lists of fields that open inside it. */
 .nbi-columns .nbi-cell { overflow-wrap: anywhere; }

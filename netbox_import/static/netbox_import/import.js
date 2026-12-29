@@ -150,6 +150,50 @@
       button.setAttribute('aria-busy', 'true');
     }, 300);
   });
+  // Check Rows: the selected rows, for Edit Selected Rows. The check boxes keep their state when the list is updated.
+  let everything = 0; // the number of rows when all rows of the filter are selected, also those on other pages
+  let lastBox = null;
+  // The hidden new version of the list has the same ids, so this looks only inside the visible one.
+  const selectable = () => [...document.getElementById('nbi-rows').querySelectorAll('[data-nbi-select]')];
+  const showSelection = () => {
+    const form = document.getElementById('nbi-select');
+    if (!form) return;
+    const all = form.elements.all;
+    const total = Number(all.dataset.nbiCount);
+    const boxes = selectable();
+    const selected = boxes.filter(box => box.checked).length;
+    // After a change, the filter can find other rows than those that were selected.
+    if (everything !== total || selected < boxes.length) everything = 0;
+    all.value = everything || '';
+    const count = everything || selected;
+    const text = form.querySelector('[data-nbi-selected]');
+    const { nbiNone, nbiOne, nbiMany } = text.dataset;
+    text.textContent = !count ? nbiNone : count === 1 ? nbiOne : nbiMany.replace('{count}', count);
+    form.querySelector('[type=submit]').disabled = !count;
+    const isPage = boxes.length > 0 && selected === boxes.length;
+    form.querySelector('[data-nbi-select-all]').hidden = !isPage || everything > 0 || total <= boxes.length;
+    const page = document.getElementById('nbi-rows').querySelector('[data-nbi-select-page]');
+    page.checked = isPage;
+    page.indeterminate = selected > 0 && !isPage;
+  };
+  document.addEventListener('click', event => {
+    if (event.target.matches('[data-nbi-select-page]')) {
+      for (const box of selectable()) box.checked = event.target.checked;
+    } else if (event.target.matches('[data-nbi-select]')) {
+      // Shift selects all rows from the previous one to this one, as in NetBox's own lists.
+      const boxes = selectable();
+      const [from, to] = [boxes.indexOf(lastBox), boxes.indexOf(event.target)].sort((a, b) => a - b);
+      if (event.shiftKey && from >= 0) for (const box of boxes.slice(from, to)) box.checked = event.target.checked;
+      lastBox = event.target;
+    } else if (event.target.closest('[data-nbi-select-all]')) {
+      everything = Number(document.getElementById('nbi-select').elements.all.dataset.nbiCount);
+    } else {
+      return;
+    }
+    showSelection();
+  });
+  showSelection();
+
   // Skip Row, Include Row, Save Row and Skip Rows update the page in place: only what is different changes.
   // [data-nbi-refresh] loads the new content into the hidden #nbi-next. There htmx and NetBox prepare its buttons and
   // fields, before anything of it is visible.
@@ -223,10 +267,14 @@
     // Runs `update` and keeps the row that was clicked, or else the list, where it is on the screen.
     const inPlace = update => {
       const card = document.getElementById('nbi-rows');
-      const row = current && card.querySelector(`tr[data-nbi-row="${current}"]`);
+      // After Edit Rows, it is the first row on the screen: the line about the filter above the list can disappear.
+      const row = current === 'rows'
+        ? [...card.querySelectorAll('tr[data-nbi-row]')].find(item => item.getBoundingClientRect().top >= 0)
+        : current && card.querySelector(`tr[data-nbi-row="${current}"]`);
       const part = current ? row : card;
       const top = part?.getBoundingClientRect().top;
       update();
+      showSelection();
       card.style.marginTop = '';
       content.style.paddingBottom = '';
       if (!part || top < 0 || top > window.innerHeight) return; // the user is looking at something else

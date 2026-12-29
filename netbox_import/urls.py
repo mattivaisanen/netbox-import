@@ -19,6 +19,7 @@ urlpatterns = [
     path('new/<int:pk>/check/', views.CheckView.as_view(), name='import_check'),
     path('new/<int:pk>/panel/', views.PanelView.as_view(), name='import_panel'),
     path('new/<int:pk>/fix/', views.FixView.as_view(), name='import_fix'),
+    path('new/<int:pk>/rows/', views.EditRowsView.as_view(), name='import_rows'),
     path('new/<int:pk>/rows/<int:number>/', views.RowView.as_view(), name='import_row'),
     path('new/<int:pk>/problems/', views.ProblemRowsView.as_view(), name='import_problems'),
     path('new/<int:pk>/run/', views.RunView.as_view(), name='import_run'),

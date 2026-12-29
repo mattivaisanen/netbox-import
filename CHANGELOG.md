@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.7.0 (2026-12-29)
+## 0.9.0 (2026-12-29)
 
 New:
 
@@ -8,6 +8,19 @@ New:
   changed to uppercase or lowercase.
 - The domain can be removed from the names of devices and virtual machines. The full
   name can be saved as the DNS name.
+
+## 0.7.0 (2026-12-29)
+
+New:
+
+- Several rows can be edited together on Check Rows. Select the rows, or all rows that
+  the filter finds, and set the site, device type, role or other fields for all of them.
+  Fields that are not changed keep the value of each row.
+
+Fixed:
+
+- A value that is entered in Edit Row is used, also when the field was left blank for
+  that row before.
 
 ## 0.6.0 (2026-12-29)
 

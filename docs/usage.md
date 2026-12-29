@@ -70,7 +70,7 @@ together with the matches.
 | Save the full name as the DNS name | The same, if no column is matched to the DNS name | See [DNS names](#dns-names) |
 
 - Check Rows shows the values after the change. A value that you enter in **Edit Row**
-  is used as you type it.
+  or **Edit Selected Rows** is used as you type it.
 - Devices in NetBox are found also when their name has the domain, or differs only in
   uppercase and lowercase. They are then renamed. Check Rows shows an asterisk after the
   new name. Point to it to see the name in NetBox.
@@ -149,6 +149,28 @@ Select the pencil at the end of a row to edit its values. Select **Skip Row** ne
 to it to leave the row out of the import, and **Include Row** to import it after
 all. The row stays in the list until you open another tab or page, so nothing moves
 while you go through the rows.
+
+### Edit several rows together
+
+1. Select the check boxes of the rows. Hold Shift to select all rows between two check
+   boxes. The check box in the heading selects the page. If the list has more pages,
+   **Select All Rows** next to it includes them. With a filter, only the rows that it
+   finds are selected.
+2. Select **Edit Selected Rows**, and set one or more fields. Each field shows the
+   current value, or how many different values the rows have. Fields that you do not
+   change keep the value of each row.
+3. Select **Save Rows**. The button shows the number of rows.
+
+Racks and locations are listed for the site that is selected in the form, or that all
+of the rows have. Objects that you have added in this step are in the lists too. Names,
+serial numbers, rack positions and addresses are different for each row, so they are
+only in Edit Row.
+
+**Leave blank** removes the value from the rows. As with blank cells, an existing object
+keeps its value in NetBox.
+
+The change is listed under **Problems** and can be undone there. If you edit one of the
+rows again, the latest value is used.
 
 ### Existing objects
 

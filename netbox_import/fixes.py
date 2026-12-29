@@ -10,6 +10,7 @@ taken back alone. Fixes made with one click share a `bundle` and are listed as o
 - default: a value for every row where a required field is blank. {to: {field: text}}. With {field, scope}, only for
   rows with that scope: a device type is asked for each manufacturer
 - clear:   leave a field blank in some rows. {field, rows}
+- edit:    a value for the rows that were selected in the list. {rows, to: {field: text}}
 - skip:    leave rows out. {rows}
 - allow:   the same serial number twice is right. {}
 - order:   how to read dates such as 03/04/2026. {order}
@@ -37,6 +38,8 @@ class Fixes:
         self.defaults, self.long, self.clear = {}, {}, {}
         #: {(field, scope): {field: text}}
         self.scoped_defaults = {}
+        #: {row number: {field: text}}
+        self.edits = {}
         self.skipped, self.allowed = set(), set()
         self.order, self.masks = None, {}
         #: {(field, text): what to do with it}
@@ -58,6 +61,12 @@ class Fixes:
                     self.defaults.update(fix['to'])
             elif kind == 'clear':
                 self.clear.setdefault(fix['field'], set()).update(fix['rows'])
+            elif kind == 'edit':
+                for number in fix['rows']:
+                    self.edits.setdefault(number, {}).update(fix['to'])
+                for name in fix['to']:
+                    # The field may have been left blank before. The latest answer counts.
+                    self.clear.get(name, set()).difference_update(fix['rows'])
             elif kind == 'skip':
                 self.skipped.update(fix['rows'])
             elif kind == 'allow':
@@ -78,6 +87,22 @@ class Fixes:
     def for_value(self, field, value, scope):
         """What a value of the file was changed to, or None. A fix without a scope holds everywhere."""
         return self.values.get((field, value, tuple(scope))) or self.values.get((field, value, ()))
+
+
+def take_out(all_fixes, number, names):
+    """
+    Before these fields of one row are edited on their own: end what was set for
+    them together with other rows. Returns the fixes that are left, and the
+    values that the row must keep because they were set by the same fixes.
+    """
+    kept = {}
+    for fix in all_fixes:
+        fields = fix['to'] if fix['kind'] == 'edit' else [fix['field']] if fix['kind'] == 'clear' else ()
+        if number in (fix['rows'] if fields else ()) and not names.isdisjoint(fields):
+            fix['rows'] = [other for other in fix['rows'] if other != number]
+            if fix['kind'] == 'edit':
+                kept.update({name: text for name, text in fix['to'].items() if name not in names})
+    return [fix for fix in all_fixes if fix['kind'] not in ('edit', 'clear') or fix['rows']], kept
 
 
 def _says_nothing(fix):
