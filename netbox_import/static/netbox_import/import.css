@@ -19,11 +19,21 @@
 /* Long lists inside a problem scroll, so that the next problem stays in reach. */
 .nbi-list { max-height: 24rem; overflow: auto; }
 .nbi-cell { max-width: 20rem; overflow-wrap: break-word; }
-.nbi-column { min-width: 16rem; }
-.nbi-field { min-width: 0; }
+.nbi-clean { width: 20rem; max-width: calc(100vw - 4rem); }
 .nbi-asterisk { font-size: .625rem; vertical-align: super; cursor: help; }
 /* This table never scrolls sideways, because a scrolling table cuts off the lists of fields that open inside it. */
 .nbi-columns .nbi-cell { overflow-wrap: anywhere; }
+/* Fixed widths, so that the lists of fields have one size and do not move when something is selected.
+   Columns 1 and 2 together are as wide as column 3. */
+@media (min-width: 768px) {
+  .nbi-grid { table-layout: fixed; }
+  .nbi-grid col:nth-child(1) { width: 17%; }
+  .nbi-grid col:nth-child(2) { width: 22%; }
+  .nbi-grid col:nth-child(3) { width: 39%; }
+  .nbi-grid col:nth-child(4) { width: 22%; }
+}
+/* A button with only an icon is as wide as it is high. */
+.nbi-grid .btn-icon { width: calc(2em * var(--tblr-body-line-height)); }
 /* A skipped row is gray, also its problems. Its buttons are not, because they still work. */
 .nbi-skipped > td { background-color: var(--tblr-bg-surface-secondary); }
 .nbi-skipped > .nbi-cell, .nbi-skipped > .nbi-cell * { color: var(--tblr-secondary) !important; }

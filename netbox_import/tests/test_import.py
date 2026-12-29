@@ -566,7 +566,7 @@ class CleanUpTest(ImportTestCase):
         saved = SavedMatch.objects.get()
         self.assertEqual(saved.options['cleanup'], {
             'name': {'case': 'upper', 'domain': True, 'dns': True}, 'serial': {'case': 'upper'}})
-        self.assertContains(self.client.get(saved.get_absolute_url()), 'uppercase, domain removed')
+        self.assertContains(self.client.get(saved.get_absolute_url()), 'uppercase, no domain')
         again, _page = self.check(self.row('sw-9.example.com', 'abc9'), headers=self.headers)
         self.assertEqual(again.rows.get().preview['name']['text'], 'sw-9.example.com')
 

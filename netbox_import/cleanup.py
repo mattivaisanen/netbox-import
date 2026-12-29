@@ -67,7 +67,7 @@ def describe(rule):
     """The clean-up of a column in words, or nothing."""
     parts = {'upper': [_('uppercase')], 'lower': [_('lowercase')]}.get(rule.get('case'), [])
     if rule.get('domain'):
-        parts.append(_('domain removed'))
+        parts.append(_('no domain'))
     if rule.get('dns'):
-        parts.append(_('full name saved as DNS name'))
+        parts.append(_('DNS name saved'))
     return ', '.join(parts)

@@ -48,7 +48,7 @@ class ColumnsView(StepMixin, View):
         rows, rules = [], options.get('cleanup', {})
         for index, (header, match) in enumerate(zip(import_.headers, matches)):
             found = list(dict.fromkeys(cells[index] for cells in samples if cells[index]))
-            rows.append({'index': index, 'header': header, 'samples': ', '.join(found[:3])[:80],
+            rows.append({'index': index, 'header': header, 'samples': [text[:200] for text in found[:2]],
                          'rule': rules.get(match['field'], {}), 'has_domains': any(map(is_full_dns_name, found)),
                          **match})
         listed = {info.name for info in import_type.fields.values()}

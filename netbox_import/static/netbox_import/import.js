@@ -63,32 +63,27 @@
 
   // Step 2: options that depend on a field are shown only when a column is matched to it.
   const columns = document.querySelector('[data-nbi-columns]');
-  // The settings behind the button of a column. When they are closed, a line of text says what is selected.
+  // The settings behind the gear of a column. A line below the sample values says what is selected.
   const updateCleanUp = (row, matched) => {
     const part = name => row.querySelector(`[data-nbi-${name}]`);
     const field = row.querySelector('select[name^="column-"]').value;
     const has = list => columns.dataset[list].split(' ').includes(field);
-    const button = part('clean-button');
-    button.classList.toggle('invisible', !has('nbiCase'));
-    if (!has('nbiCase')) button.setAttribute('aria-expanded', 'false');
-    const isOpen = button.getAttribute('aria-expanded') === 'true';
     const domain = part('domain');
     const fullName = part('full-name');
+    part('clean').classList.toggle('invisible', !has('nbiCase'));
     if (domain) domain.hidden = !has('nbiDomains');
     if (fullName) {
-      fullName.hidden = field !== 'name' || matched.has('mgmt_dns') || !domain.querySelector('input').checked;
+      fullName.hidden = field !== 'name' || matched.has('mgmt_dns');
+      fullName.querySelector('input').disabled = !domain.querySelector('input').checked;
     }
-    const letters = part('clean').querySelector('select');
-    const selected = letters.value ? [letters.selectedOptions[0].text] : [];
-    for (const label of part('clean').querySelectorAll('label')) {
-      if (label.querySelector('input').checked && !label.hidden && !domain.hidden) {
-        selected.push(label.textContent.trim());
-      }
+    const selected = [part('clean').querySelector('select').selectedOptions[0]?.dataset.nbiShort];
+    for (const label of part('clean').querySelectorAll('label.form-check')) {
+      const input = label.querySelector('input');
+      if (input.checked && !input.disabled && !label.closest('[hidden]')) selected.push(input.dataset.nbiShort);
     }
-    part('clean').hidden = !isOpen;
-    // One sentence: Change to uppercase, remove the domain.
-    part('clean-text').textContent = selected.map((text, index) => index ? text[0].toLowerCase() + text.slice(1) : text).join(', ');
-    part('clean-text').hidden = isOpen || !selected.length || !has('nbiCase');
+    const text = selected.filter(Boolean).join(', ');
+    part('clean-text').textContent = text.charAt(0).toUpperCase() + text.slice(1);
+    part('clean-text').hidden = !text || !has('nbiCase');
   };
   const update = () => {
     const matched = new Set([...columns.querySelectorAll('select[name^="column-"]')].map(select => select.value));
@@ -109,12 +104,6 @@
       for (const badge of row.querySelectorAll('[data-nbi-state]')) {
         badge.hidden = badge.dataset.nbiState !== state;
       }
-      update();
-    });
-    columns.addEventListener('click', event => {
-      const button = event.target.closest('[data-nbi-clean-button]');
-      if (!button) return;
-      button.setAttribute('aria-expanded', button.getAttribute('aria-expanded') !== 'true');
       update();
     });
     update();

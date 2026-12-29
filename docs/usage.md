@@ -59,8 +59,8 @@ shows a warning. Check these columns before you continue.
 
 ### Clean up names and serial numbers
 
-Select the button with the gear next to a field to change its values. When the settings
-are closed, the selected changes are listed below the field. They are remembered
+Select the button with the gear next to a field to change its values. The selected
+changes are listed below the sample values. They are remembered
 together with the matches.
 
 | Setting | Fields | Result |
