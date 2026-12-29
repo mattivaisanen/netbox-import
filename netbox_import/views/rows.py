@@ -126,11 +126,12 @@ def shown_row(row, names, skipped):
             'bad': name in bad,
         })
     can_edit = row.state not in RowStateChoices.DONE
-    is_skipped = row.skip or row.number in skipped
+    is_left_out = row.skip or row.number in skipped
+    is_skipped = is_left_out or row.state == RowStateChoices.SKIPPED
     return {
-        'row': row, 'cells': cells, 'can_edit': can_edit, 'can_include': can_edit and is_skipped,
+        'row': row, 'cells': cells, 'can_edit': can_edit, 'can_include': can_edit and is_left_out,
         # A row can also be skipped because its object exists. That is an option of step 2, not of the row.
-        'can_skip': can_edit and not is_skipped and row.state != RowStateChoices.SKIPPED,
+        'can_skip': can_edit and not is_skipped, 'is_skipped': is_skipped,
     }
 
 
