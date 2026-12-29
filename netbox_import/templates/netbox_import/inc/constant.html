@@ -1,11 +1,20 @@
 {% load i18n %}
-{% comment %}One field that gets the same value in every row. The hint depends on whether the file has a column for it.{% endcomment %}
-<div class="nbi-constant d-flex gap-2 mb-3" data-nbi-constant="{{ input.field }}">
-  <input type="hidden" name="constant" value="{{ input.field }}">
-  <div class="nbi-grow">
-    {% include 'netbox_import/inc/input.html' %}
-    <div class="form-text" data-nbi-lacks="{{ input.field }}">{% blocktrans with name=input.plural %}Every row gets this value, including {{ name }} that already exist in NetBox and are updated.{% endblocktrans %}</div>
-    <div class="form-text" data-nbi-needs="{{ input.field }}" hidden>{% blocktrans with name=input.plural %}The file has a column for this field. The value is used only where the cell is blank. Existing {{ name }} keep the value that they have in NetBox.{% endblocktrans %}</div>
-  </div>
-  <button type="button" class="btn btn-outline-danger align-self-start nbi-beside" data-nbi-remove=".nbi-constant" aria-label="{% blocktrans with name=input.label %}Remove {{ name }}{% endblocktrans %}"><i class="mdi mdi-trash-can-outline" aria-hidden="true"></i></button>
-</div>
+{% comment %}One line under "Add Values to Every Row". Selecting a field loads the line again, with the input for its value.{% endcomment %}
+<tr class="nbi-constant" data-nbi-constant="{{ input.field }}">
+  <td class="nbi-column">
+    <select name="constant" class="form-select" aria-label="{% trans "NetBox field" %}" hx-get="{% url 'plugins:netbox_import:import_constant' pk=import.pk %}" hx-trigger="change" hx-target="closest tr" hx-swap="outerHTML">
+      <option value="">{% trans "Select a field" %}</option>
+      {% for heading, fields in value_groups %}{% if heading %}<optgroup label="{{ heading }}">{% endif %}{% for field in fields %}<option value="{{ field.name }}"{% if field.name == input.field %} selected{% endif %}>{{ field.label }}</option>{% endfor %}{% if heading %}</optgroup>{% endif %}{% endfor %}
+    </select>
+  </td>
+  <td class="nbi-column">{% if input %}{% include 'netbox_import/inc/input.html' with bare=True %}{% else %}<span class="text-secondary">—</span>{% endif %}</td>
+  <td class="nbi-cell text-secondary">
+    {% if input %}
+      <span data-nbi-lacks="{{ input.field }}">{% blocktrans with name=input.plural %}All rows, including {{ name }} that already exist and are updated.{% endblocktrans %}</span>
+      <span data-nbi-needs="{{ input.field }}" hidden>{% blocktrans with name=input.plural %}Rows where the cell in the file is blank. Existing {{ name }} keep their own value.{% endblocktrans %}</span>
+    {% else %}—{% endif %}
+  </td>
+  <td class="text-end">
+    <button type="button" class="btn btn-outline-danger" data-nbi-remove=".nbi-constant" aria-label="{% if input %}{% blocktrans with name=input.label %}Remove {{ name }}{% endblocktrans %}{% else %}{% trans "Remove" %}{% endif %}"><i class="mdi mdi-trash-can-outline" aria-hidden="true"></i></button>
+  </td>
+</tr>

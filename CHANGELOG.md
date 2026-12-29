@@ -1,12 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.6.0 (2026-12-29)
 
 Changed:
 
-- "Values For All Rows" on Match Columns is now called "Add Values to Every Row" and
-  explains what it is for. No value is selected in advance, and a field without a
-  value is reported.
+- "Values For All Rows" on Match Columns is now a card of its own below the columns,
+  called "Add Values to Every Row". **Add Field** adds a line with a field and its
+  value. Each line shows which rows get the value.
 - If the file has a column for the selected field, the value is used for the blank
   cells. Existing objects keep the value that they have in NetBox.
 
@@ -15,6 +15,14 @@ Fixed:
 - Selecting a field under "Values For All Rows" had no effect, because the field for
   the value did not appear.
 - A value for every row no longer replaces a field that was cleared in Edit Row.
+
+## 0.5.0 (2026-12-29)
+
+New:
+
+- The arrow next to the row number on Check Rows shows all columns of the row as they
+  are in the file, including columns that are not imported. The row stays open when
+  the list is updated. **Edit Row** has the same list under **All columns in the file**.
 
 ## 0.4.1 (2026-12-29)
 

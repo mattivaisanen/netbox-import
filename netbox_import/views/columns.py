@@ -44,22 +44,22 @@ class ColumnsView(StepMixin, View):
         return self.render(request, import_, import_type, matches, options, samples, saved)
 
     def render(self, request, import_, import_type, matches, options, samples, saved=None, error='',
-               check_values=False):
+               lines=None):
         rows = []
         for index, (header, match) in enumerate(zip(import_.headers, matches)):
             found = list(dict.fromkeys(cells[index] for cells in samples if cells[index]))
             rows.append({'index': index, 'header': header, 'samples': ', '.join(found[:3])[:80], **match})
         listed = {info.name for info in import_type.fields.values()}
         constants = [
-            constant_input(import_type, name, text, request.user, check_values)
-            for name, text in options.get('constants', {}).items() if name in listed
+            constant_input(import_type, name, text, request.user, check_values=lines is not None)
+            for name, text in (options.get('constants', {}).items() if lines is None else lines) if name in listed
         ]
         return render(request, self.template_name, {
             'import': import_, 'subtitle': subtitle(import_), 'steps': steps(import_, 2), 'type': import_type,
             'rows': rows, 'doubts': sum(bool(row.get('note')) for row in rows),
             'options': options, 'saved': saved, 'error': error, 'constants': constants,
             'field_groups': grouped(sorted(import_type.fields.values(), key=lambda info: not info.required)),
-            'value_groups': grouped(info for info in import_type.fields.values() if info.is_value),
+            'value_groups': value_groups(import_type),
             'name_fields': [info for info in import_type.fields.values() if info.is_value and not info.group],
             'example_field': example_field(import_type),
             'lifecycle_fields': ' '.join(lifecycle.names_in(import_type.fields)),
@@ -86,13 +86,17 @@ class ColumnsView(StepMixin, View):
                 field=import_type.fields[twice[0]].label)
         elif not any(matched):
             error = _('Match at least one column to a NetBox field.')
+        elif again := repeated(request.POST.getlist('constant')):
+            error = _('{field} is added twice under "Add Values to Every Row". Remove one of the lines.').format(
+                field=import_type.fields[again[0]].label if again[0] in import_type.fields else again[0])
         elif missing := [import_type.fields[name].label for name, text in options['constants'].items() if not text]:
-            error = _('Enter a value for {fields}, or remove the field from "Add Values to Every Row".').format(
+            error = _('Enter a value for {fields}, or remove it from "Add Values to Every Row".').format(
                 fields=', '.join(str(label) for label in missing))
         if error:
             matches = matches_of(import_, matched)
             samples = list(import_.rows.values_list('values', flat=True))
-            return self.render(request, import_, import_type, matches, options, samples, error=error, check_values=True)
+            return self.render(request, import_, import_type, matches, options, samples, error=error,
+                               lines=constant_lines(request.POST))
         self.remember(request, import_, options)
         import_.options = options
         import_.is_checked = False
@@ -127,6 +131,21 @@ def grouped(fields):
     for info in fields:
         groups.setdefault(str(info.group), []).append(info)
     return list(groups.items())
+
+
+def value_groups(import_type):
+    """The fields that can have a value under "Add Values to Every Row"."""
+    return grouped(info for info in import_type.fields.values() if info.is_value)
+
+
+def constant_lines(post):
+    """[(field, value)] as they were sent, also when a field has two lines."""
+    values = {name: iter(post.getlist(f'constant-{name}')) for name in post.getlist('constant')}
+    return [(name, next(values[name], '').strip()[:1000]) for name in post.getlist('constant')]
+
+
+def repeated(names):
+    return [name for name in dict.fromkeys(names) if name and names.count(name) > 1]
 
 
 def matches_of(import_, names):
@@ -201,20 +220,21 @@ def constant_input(import_type, name, value, user, check_values=False):
         **inputs.build(
             info, f'constant-{name}', value, user, extra=[('', _('Select a value'))],
             help_text=_('Applies only to rows with a rack position.') if name == 'face' else '',
-            error=_('Enter a value or remove this field.') if check_values and not value else ''),
+            error=_('Enter a value or remove this line.') if check_values and not value else ''),
         'field': name, 'plural': import_type.plural,
     }
 
 
 class ConstantView(StepMixin, View):
-    """One more field under "Add Values to Every Row"."""
+    """One line under "Add Values to Every Row": a new one, or one whose field was just selected."""
 
     def get(self, request, pk):
         import_ = self.get_import(request, pk)
         import_type = get_type(import_.model._meta.label_lower, request.user) if import_.object_type_id else None
-        info = import_type.fields.get(request.GET.get('constant_field', '')) if import_type else None
-        if info is None or not info.is_value:
+        if import_type is None:
             return HttpResponse('')
+        info = import_type.fields.get(request.GET.get('constant', ''))
         return render(request, 'netbox_import/inc/constant.html', {
-            'input': constant_input(import_type, info.name, '', request.user),
+            'import': import_, 'value_groups': value_groups(import_type),
+            'input': constant_input(import_type, info.name, '', request.user) if info and info.is_value else None,
         })

@@ -57,14 +57,19 @@ If the values clearly belong to another field than the column name suggests, suc
 as MAC addresses in a column called "Serial", the plugin suggests that field and
 shows a warning. Check these columns before you continue.
 
+**Add Values to Every Row** is for information that is not in the file, such as one
+status for all rows. Select **Add Field**, then a field and its value. Each line shows
+which rows get the value:
+
+- If the file has no column for the field, all rows get the value, including existing
+  objects that are updated.
+- If the file has a column for it, only rows with a blank cell get the value. Existing
+  objects keep the value that they have in NetBox.
+
+A row that was changed in **Edit Row** keeps the changed value, also when it is blank.
+
 The other settings on the page:
 
-- **Add Values to Every Row** is for information that is not in the file, such as
-  one status for all rows. Select a field, then its value. You can add several
-  fields. All rows get the values, including existing objects that are updated. If
-  the file has a column for a field, only rows with a blank cell get the value, and
-  existing objects keep the value that they have in NetBox. A row that was changed
-  in Edit Row keeps the changed value, also when it is blank.
 - **Existing Devices**, or the name of the type that you import, sets how
   existing objects are matched, and whether they are updated or skipped.
 - **Management IP Address** sets the interface that the address is assigned to. A
@@ -123,6 +128,12 @@ The filter only changes what is shown. **Import** always includes all rows that
 are ready. To leave out all rows that the filter finds, select **Skip Rows** above
 the list. The button shows the number of rows, including those on other pages of the
 list. This can be undone under **Problems**.
+
+Select the arrow next to a row number to see all columns of the row as they are in the
+file, before any correction. Columns that are not imported are included, except
+passwords. This helps when a value is missing, for example the site, and another column
+shows where the device is. The same list is in **Edit Row**, under **All columns in the
+file**, with the columns that have no field of their own first.
 
 Select the pencil at the end of a row to edit its values. Select **Skip Row** next
 to it to leave the row out of the import, and **Include Row** to import it after

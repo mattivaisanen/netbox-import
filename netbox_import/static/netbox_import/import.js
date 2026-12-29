@@ -85,39 +85,22 @@
     update();
   }
 
-  // Step 2: a field that is selected under "Add Values to Every Row" appears above the list, ready for its value.
-  const more = document.querySelector('[data-nbi-constant-field]');
-  if (more) {
-    const added = name => document.querySelector(`[data-nbi-constant="${name}"]`);
-    // The label says that more fields can be added.
-    const values = document.getElementById('nbi-constants');
-    const label = () => {
-      const any = Boolean(values.querySelector('[data-nbi-constant]'));
-      document.querySelector('[data-nbi-first]').hidden = any;
-      document.querySelector('[data-nbi-another]').hidden = !any;
-    };
-    new MutationObserver(label).observe(values, { childList: true });
-    const ready = name => {
-      const input = added(name).querySelector('select, textarea, input:not([type=hidden])');
-      (more.tomselect || more).blur();
-      if (more.tomselect) more.tomselect.clear(true);
-      else more.value = '';
-      (input.tomselect || input).focus();
-    };
-    more.addEventListener('htmx:configRequest', event => {
-      if (!added(more.value)) return;
-      event.preventDefault(); // it is there already
-      ready(more.value);
-    });
+  // Step 2: the lines under "Add Values to Every Row". A new line is ready for its field, and then for its value.
+  const values = document.getElementById('nbi-constants');
+  if (values) {
+    new MutationObserver(() => {
+      values.closest('[data-nbi-constants]').hidden = !values.querySelector('tr');
+    }).observe(values, { childList: true });
     // The message about a missing value goes away with the value.
     values.addEventListener('change', event => {
-      event.target.closest('[data-nbi-constant]')?.querySelector('[data-nbi-error]')?.remove();
+      event.target.closest('td').querySelector('[data-nbi-error]')?.remove();
     });
     document.addEventListener('htmx:afterSettle', event => {
-      const name = event.detail.requestConfig?.elt === more && more.value;
-      if (!name || !added(name)) return;
+      const line = event.target;
+      if (!line.matches?.('[data-nbi-constant]')) return;
       update();
-      ready(name);
+      const input = line.querySelector(line.dataset.nbiConstant ? 'td:nth-child(2) :is(select, textarea, input)' : 'select');
+      (input.tomselect || input).focus();
     });
   }
 
@@ -136,6 +119,16 @@
       document.getElementById(show.dataset.nbiShow).hidden = false;
       show.closest('[data-nbi-hides]')?.setAttribute('hidden', '');
     }
+  });
+
+  // The arrow of a row opens all its columns below it.
+  const unfold = (button, isOpen) => {
+    button.setAttribute('aria-expanded', isOpen);
+    button.closest('table').querySelector(`#${button.dataset.nbiDetails}`).hidden = !isOpen;
+  };
+  document.addEventListener('click', event => {
+    const button = event.target.closest('[data-nbi-details]');
+    if (button) unfold(button, button.getAttribute('aria-expanded') !== 'true');
   });
 
   // One click is enough, also when the server needs a while. Then the button shows that work is under way.
@@ -212,6 +205,11 @@
     document.addEventListener('htmx:afterSettle', event => {
       const fresh = next.firstElementChild;
       if (event.detail.requestConfig?.elt !== refresh || !fresh) return;
+      // Rows that are open stay open.
+      for (const button of content.querySelectorAll('[data-nbi-details][aria-expanded="true"]')) {
+        const same = fresh.querySelector(`[data-nbi-details="${button.dataset.nbiDetails}"]`);
+        if (same) unfold(same, true);
+      }
       if (!waiting) inPlace(() => change(content, fresh));
       for (const select of next.querySelectorAll('select')) select.tomselect?.destroy();
       next.replaceChildren();
