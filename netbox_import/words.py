@@ -36,6 +36,7 @@ FIELDS = {
     'mgmt_ip': ('ip', 'ip address', 'ipv4', 'ipv4 address', 'management ip', 'mgmt ip', 'primary ip', 'address',
                 'ip-osoite', 'ip osoite', 'hallintaosoite', 'hallinta-ip', 'osoite'),
     'mgmt_mac': ('mac', 'mac address', 'ethernet address', 'physical address', 'mac-osoite', 'mac osoite'),
+    'mgmt_dns': ('dns', 'dns record', 'dns entry', 'dns hostname', 'fqdn', 'fully qualified domain name', 'dns-nimi'),
     'mgmt_interface': ('management interface', 'mgmt interface', 'hallintaliitäntä'),
     'mac_address': ('mac', 'mac address', 'physical address', 'mac-osoite', 'mac osoite'),
     'address': ('ip', 'ip address', 'ipv4', 'ipv4 address', 'ip-osoite', 'ip osoite', 'osoite'),

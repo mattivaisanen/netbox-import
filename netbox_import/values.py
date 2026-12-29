@@ -7,7 +7,10 @@ import re
 from difflib import SequenceMatcher
 
 import netaddr
+from django.core.exceptions import ValidationError
 from django.utils.translation import gettext as _
+
+from ipam.validators import DNSValidator
 
 from . import words
 
@@ -149,6 +152,43 @@ def likely_mac(text):
         return to_mac(changed)
     except ValueProblem:
         return None
+
+
+#: Longest DNS name NetBox accepts.
+DNS_NAME_LENGTH = 255
+
+
+def to_dns_name(text):
+    """A DNS name as NetBox stores it: in lower case, and here also without the period at the end."""
+    name = text.strip().lower().removesuffix('.')
+    if is_address(name):
+        raise ValueProblem(_('"{value}" is an IP address, not a DNS name.').format(value=text))
+    try:
+        DNSValidator(name)
+    except ValidationError:
+        name = ''
+    if not name or len(name) > DNS_NAME_LENGTH:
+        raise ValueProblem(_('"{value}" is not a valid DNS name.').format(value=text))
+    return name
+
+
+def is_dns_name(text):
+    try:
+        return bool(to_dns_name(text))
+    except ValueProblem:
+        return False
+
+
+def is_full_dns_name(text):
+    """True for a name with its domain, such as sw-1.example.com. A device can have the name "sw-1" as well."""
+    return is_dns_name(text) and bool(re.search(r'\.[a-z][a-z0-9-]+\.?$', text.strip().lower()))
+
+
+def likely_dns_name(text):
+    """The DNS name in a web address such as https://sw-1.example.com:8443/login, or None."""
+    name = re.sub(r'^[a-z]+://', '', text.strip().lower())
+    name = re.sub(r'(:\d+)?(/.*)?$', '', name)
+    return to_dns_name(name) if is_dns_name(name) else None
 
 
 #: A MAC address inside a longer text.

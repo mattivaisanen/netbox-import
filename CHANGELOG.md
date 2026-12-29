@@ -1,11 +1,20 @@
 # Changelog
 
-## Unreleased
+## 0.4.1 (2026-12-29)
 
 Fixed:
 
 - Files with more than 50 rows no longer fail with "'NetBoxFakeRequest' object has no
   attribute 'content_type'" when another plugin reads the content type of the request.
+
+## 0.4.0 (2026-12-29)
+
+New:
+
+- A list of devices or virtual machines can have a column with DNS names. The name
+  is saved on the management IP address of the same row. Rows without an IP address
+  use the primary IP address in NetBox. If there is none, the name is added to
+  Comments.
 
 ## 0.3.3 (2026-12-29)
 
