@@ -7,6 +7,8 @@ New:
 - The filter on Check Rows also finds values in columns that are not imported.
 - All rows that the filter finds can be skipped with one button. This can be
   undone.
+- A street address in the Site or Location column is compared with the physical
+  addresses of the sites in NetBox, and the site is suggested.
 
 Fixed:
 

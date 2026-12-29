@@ -16,7 +16,11 @@
         {% endif %}
         {% with first=group.suggestions.0 %}{% if first %}
           <button type="submit" name="action" value="suggestion:0" class="btn btn-outline-primary">{% blocktrans with name=first.label %}Use {{ name }}{% endblocktrans %}</button>
-        {% endif %}{% endwith %}
+        {% endif %}
+        {# Several sites can have the same address. #}
+        {% if first.address %}{% for item in group.suggestions|slice:"1:" %}
+          <button type="submit" name="action" value="suggestion:{{ forloop.counter }}" class="btn btn-outline-primary">{% blocktrans with name=item.label %}Use {{ name }}{% endblocktrans %}</button>
+        {% endfor %}{% endif %}{% endwith %}
         {% if group.can_add %}
           <a class="btn btn-outline-primary" href="{% url 'plugins:netbox_import:import_panel' pk=import.pk %}?key={{ group.key }}&amp;action=add" hx-get="{% url 'plugins:netbox_import:import_panel' pk=import.pk %}?key={{ group.key }}&amp;action=add" hx-target="#panel-{{ group.key }}">{% blocktrans with name=group.add_label %}Add {{ name }}{% endblocktrans %}</a>
         {% endif %}

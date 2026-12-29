@@ -25,7 +25,7 @@
             <td><input type="checkbox" class="form-check-input" form="nbi-suggestions" name="use" value="{{ item.key }}" id="use-{{ item.key }}" checked></td>
             <td class="text-secondary">{{ item.label }}</td>
             <td class="nbi-cell"><label for="use-{{ item.key }}">{{ item.value }}</label>{% if item.scope %}<div class="small text-secondary">{{ item.scope }}</div>{% endif %}</td>
-            <td class="nbi-cell fw-bold">{{ item.new }}</td>
+            <td class="nbi-cell fw-bold">{{ item.new }}{% if item.address %}<div class="small text-secondary fw-normal">{{ item.address }}</div>{% endif %}</td>
             <td><a href="?problem={{ item.key }}#nbi-rows">{{ item.rows }}</a></td>
             <td class="text-end"><a class="btn btn-sm btn-ghost-primary" href="{% url 'plugins:netbox_import:import_panel' pk=import.pk %}?key={{ item.key }}&amp;action=other" hx-get="{% url 'plugins:netbox_import:import_panel' pk=import.pk %}?key={{ item.key }}&amp;action=other" hx-target="#panel-suggestions">{% trans "Other Options" %}</a></td>
           </tr>
