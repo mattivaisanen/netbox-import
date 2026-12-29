@@ -7,7 +7,8 @@ taken back alone. Fixes made with one click share a `bundle` and are listed as o
 
 - value:   a value in the file means something else. {field, value, scope, to: {field: text}}
 - add:     a missing object is created with the import. As value, with {type, data, yaml}
-- default: a value for every row where a required field is blank. {field, to: {field: text}}
+- default: a value for every row where a required field is blank. {to: {field: text}}. With {field, scope}, only for
+  rows with that scope: a device type is asked for each manufacturer
 - clear:   leave a field blank in some rows. {field, rows}
 - skip:    leave rows out. {rows}
 - allow:   the same serial number twice is right. {}
@@ -34,6 +35,8 @@ class Fixes:
         self.all = fixes
         self.values = {}
         self.defaults, self.long, self.clear = {}, {}, {}
+        #: {(field, scope): {field: text}}
+        self.scoped_defaults = {}
         self.skipped, self.allowed = set(), set()
         self.order, self.masks = None, {}
         #: {(field, text): what to do with it}
@@ -49,7 +52,10 @@ class Fixes:
                 if kind == 'add':
                     self.additions.append(fix)
             elif kind == 'default':
-                self.defaults.update(fix['to'])
+                if 'scope' in fix:
+                    self.scoped_defaults[(fix['field'], tuple(fix['scope']))] = fix['to']
+                else:
+                    self.defaults.update(fix['to'])
             elif kind == 'clear':
                 self.clear.setdefault(fix['field'], set()).update(fix['rows'])
             elif kind == 'skip':

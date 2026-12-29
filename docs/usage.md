@@ -169,7 +169,9 @@ NetBox already has the manufacturer, its name in NetBox is used. Module bay type
 that do not exist in NetBox are left out. Pictures are not included. The library is
 updated with new versions of the plugin, and the search shows its date.
 
-If the file has no device type for some rows, you can also add one for all of them.
+If rows have no device type, select one or add a new one for them. You are asked once
+for each manufacturer. Objects that you add in this step, such as device types, sites
+and roles, are marked as new and can be selected for other rows, also in **Edit Row**.
 
 You can also import device types from a YAML or JSON file, including their
 interfaces and other components. Components are created for new device types only.
