@@ -31,6 +31,7 @@ from virtualization.models import Cluster, ClusterType, VirtualMachine
 
 from ..columns import guess_type, suggest
 from ..import_types import get_type
+from ..jobs import job_request
 from ..middleware import ImportPageMiddleware
 from ..models import Import, SavedMatch
 from ..runner import Runner
@@ -124,6 +125,12 @@ class FlowTest(ImportTestCase):
 
         self.client.post(self.page('import_undo', import_))
         self.assertFalse(Device.objects.exists() or Interface.objects.exists() or IPAddress.objects.exists())
+
+    def test_background_job_knows_the_content_type(self):
+        # Plugins that read it when an object is saved must work for large files too.
+        request = RequestFactory().post('/', {'a': 'b'})
+        request.user = self.admin
+        self.assertEqual(job_request(request).content_type, 'multipart/form-data')
 
     def test_skip_from_the_list(self):
         rows = [[f'sw-{number}', 'Nowhere', 'Acme', 'Switch 24', 'Access', 'active', None, None] for number in (1, 2)]

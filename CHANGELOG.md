@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.1 (2026-12-29)
+
+Fixed:
+
+- Files with more than 50 rows no longer fail with "'NetBoxFakeRequest' object has no
+  attribute 'content_type'" when another plugin reads the content type of the request.
+
 ## 0.4.0 (2026-12-29)
 
 New:
