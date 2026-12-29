@@ -28,7 +28,7 @@
           <a class="btn btn-outline-primary" href="{% url 'plugins:netbox_import:import_panel' pk=import.pk %}?key={{ group.key }}&amp;action=select" hx-get="{% url 'plugins:netbox_import:import_panel' pk=import.pk %}?key={{ group.key }}&amp;action=select" hx-target="#panel-{{ group.key }}">{% trans "Select Another" %}</a>
         {% endif %}
         {% if group.can_set %}
-          <div class="nbi-select">{% include 'netbox_import/inc/input.html' with input=group.input bare=True %}</div>
+          <div class="nbi-select nbi-steady">{% include 'netbox_import/inc/input.html' with input=group.input bare=True %}</div>
           <button type="submit" name="action" value="default" class="btn btn-outline-primary">{% blocktrans count counter=group.rows %}Use For {{ counter }} Row{% plural %}Use For {{ counter }} Rows{% endblocktrans %}</button>
         {% endif %}
         {% if group.can_move %}

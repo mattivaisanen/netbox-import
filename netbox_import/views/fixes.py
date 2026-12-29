@@ -3,9 +3,12 @@ import uuid
 
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied, ValidationError
+from django.db.models import Q
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
-from django.utils.text import capfirst
+from django.urls import reverse
+from django.utils.http import urlencode
+from django.utils.text import capfirst, slugify
 from django.utils.translation import gettext as _
 from django.utils.translation import ngettext
 from django.views.generic import View
@@ -41,6 +44,41 @@ def new_names(import_, info, scope):
         if info.name != 'device_type' or not scope[0] or scope[0] == fix['to'].get('manufacturer')]
 
 
+def find_existing(request, import_, group, info, to):
+    """
+    The object that is in the way of a new one with the same name or slug:
+    {value: for FixView._selected(), message, to}, or None. Objects within
+    another one, such as racks, are left out: their name says too little.
+    """
+    name, maker = to.get(info.name, ''), to.get('manufacturer', '')
+    if not name or (SCOPES.get(info.name) and info.name != 'device_type'):
+        return None
+    kind = capfirst(str(info.model._meta.verbose_name))
+    for fix in additions.planned(import_, info, group):
+        if slugify(fix['to'][info.name]) == slugify(name) and fix['to'].get('manufacturer', '') == maker:
+            shown = ' '.join(filter(None, [maker, fix['to'][info.name]]))
+            return {'value': f'new:{fix["id"]}', 'to': dict(fix['to']), 'message': _(
+                '{type} {name} is already added in this import. Use it for these rows, or enter another name.').format(
+                    type=kind, name=shown)}
+    fields = {field.name for field in info.model._meta.get_fields()}
+    label = 'model' if info.name == 'device_type' else 'name'
+    if label not in fields:
+        return None
+    same = Q(**{f'{label}__iexact': name})
+    if 'slug' in fields and slugify(name):
+        same |= Q(slug=slugify(name))
+    found = info.model.objects.restrict(request.user, 'view').filter(same)
+    if info.name == 'device_type':
+        found = found.filter(manufacturer__name=maker)
+    obj = found.first()
+    if obj is None:
+        return None
+    to = {info.name: str(getattr(obj, info.lookup)), **({'manufacturer': maker} if maker else {})}
+    return {'value': str(obj.pk), 'to': to, 'message': _(
+        '{type} {name} already exists in NetBox. Use it for these rows, or enter another name.').format(
+            type=kind, name=' '.join(filter(None, [maker, str(obj)])))}
+
+
 def library_results(text, maker):
     """What the search in the device type library shows for a text."""
     library = get_library()
@@ -66,7 +104,8 @@ class PanelView(StepMixin, View):
         action = 'add' if action == 'add' else 'select'
         return self.render(request, import_, group, action)
 
-    def render(self, request, import_, group, action, data=None, errors=(), definition=''):
+    def render(self, request, import_, group, action, data=None, errors=(), definition='', to=None):
+        """`to` is what could not be added, if an object with that name may exist."""
         import_type = get_type(import_.model._meta.label_lower)
         info = import_type.fields.get(group['field'])
         if info is None or (action == 'add' and info.model is None):
@@ -74,7 +113,9 @@ class PanelView(StepMixin, View):
         shown = describe(group, import_type, request.user)
         record = group['details'].get('record') or {}
         value = group['details'].get('current') or group['value']
-        context = {'import': import_, 'group': shown, 'action': action, 'errors': errors, 'definition': definition}
+        existing = find_existing(request, import_, group, info, to) if errors and to else None
+        context = {'import': import_, 'group': shown, 'action': action, 'definition': definition, 'existing': existing,
+                   'errors': [existing['message']] if existing else errors}
         if action == 'select':
             label = ngettext('Apply this value to {count} row', 'Apply this value to all {count} rows', group['rows'])
             # A device type of any manufacturer will do: it brings its manufacturer along.
@@ -111,6 +152,9 @@ class PanelView(StepMixin, View):
                     '0', _('Set to 0 because none of these rows has a rack position.'))
             if data is not None:
                 initial = data.get(field.name, '')
+            if not initial or not field.required:
+                # Otherwise the browser selects the first one, which nobody chose.
+                extra = [('', '---------'), *extra]
             found.append(inputs.build(field, f'data-{field.name}', initial, request.user, required=field.required,
                                       help_text=help_text, extra=extra))
         return found
@@ -191,7 +235,8 @@ class FixView(StepMixin, View):
     def _add_from_library(self, request, import_, group, info, entry):
         """The fixes that add a device type of the library, and its manufacturer if NetBox does not have it."""
         row_maker = (group['details'].get('record') or {}).get('manufacturer', '')
-        maker = maker_name(entry, row_maker, request.user)
+        text = group['details'].get('current') or group['value'] or ''
+        maker = maker_name(entry, row_maker, request.user, text)
         return [*self._new_maker(import_, group, maker), fixes.make(
             'add', key=group['key'], text=_('Device type {name} will be added from the device type library').format(
                 name=f'{maker} {entry.model}'),
@@ -208,7 +253,8 @@ class FixView(StepMixin, View):
             raise Http404
         made = self._add_from_library(request, import_, group, info, entry)
         if failed := additions.try_all(import_.fixes, made, request):
-            return PanelView().render(request, import_, group, 'add', errors=list(failed.values()))
+            return PanelView().render(request, import_, group, 'add', errors=list(failed.values()),
+                                      to=made[-1]['to'])
         self._keep_additions(import_, group, made)
 
     def fix_libraries(self, request, import_):
@@ -355,6 +401,19 @@ class FixView(StepMixin, View):
             to['manufacturer'] = obj.manufacturer.name
         return to, str(obj)
 
+    def fix_existing(self, request, import_):
+        """Use the object that already has the name of the new one."""
+        group, info = self._group(request, import_)
+        if info is None or info.model is None or group['kind'] not in ('missing', 'required'):
+            raise Http404
+        to, label = self._selected(request, import_, group, info, self.argument)
+        if to is None:
+            raise Http404
+        if group['kind'] == 'required':
+            self._use_as_default(import_, group, info, to, label)
+        else:
+            self._use(import_, group, info, to, label)
+
     def fix_add(self, request, import_):
         group, info = self._group(request, import_)
         if info is None or info.model is None or not additions.can_add(request.user, info.model):
@@ -363,12 +422,14 @@ class FixView(StepMixin, View):
         definition = request.POST.get('definition', '')
         if file := request.FILES.get('definition_file'):
             definition = file.read(1024 * 1024).decode(errors='replace')
+        made = []
         try:
             made = self._additions(import_, group, info, data, definition.strip())
             for index, fix in enumerate(made):
                 additions.try_out([*import_.fixes, *made[:index]], fix, request)
         except ValidationError as exc:
-            return PanelView().render(request, import_, group, 'add', data, exc.messages, definition)
+            return PanelView().render(request, import_, group, 'add', data, exc.messages, definition,
+                                      to=made[-1]['to'] if made else None)
         except PermissionDenied as exc:
             return PanelView().render(request, import_, group, 'add', data, [str(exc)], definition)
         self._keep_additions(import_, group, made)
@@ -444,6 +505,10 @@ class FixView(StepMixin, View):
             if to is None:
                 messages.error(request, _('"{value}" does not exist in NetBox.').format(value=value))
                 return redirect('plugins:netbox_import:import_check', pk=import_.pk)
+        self._use_as_default(import_, group, info, to, label)
+
+    def _use_as_default(self, import_, group, info, to, label):
+        """For rows without a value."""
         text = self._default_text(group, info.label, label)
         self._fix(import_, group, 'default', text, to=to, **self._default_scope(group))
 
@@ -543,6 +608,18 @@ def _skipped_text(numbers):
         numbers=_listed(numbers))
 
 
+def is_open_type(group):
+    """True for a problem that a new device type can solve."""
+    return bool(group) and group['field'] == 'device_type' and group['kind'] in ('missing', 'required')
+
+
+def type_group(import_, row):
+    """The problem of a row whose device type is missing, or None."""
+    keys = {item['key'] for item in row.problems}
+    return next((group for group in import_.check_result.get('groups', [])
+                 if group['key'] in keys and is_open_type(group)), None)
+
+
 class RowView(StepMixin, View):
     """Edit Row: every value of one row."""
 
@@ -584,8 +661,13 @@ class RowView(StepMixin, View):
             elif group:
                 help_text = str(describe(group, import_type, request.user)['title'])
             scope = {other: current.get(other) for other in SCOPES.get(name, ())}
+            can_add = name == 'device_type' and is_open_type(group) and additions.can_add(request.user, info.model)
+            entry = group['details'].get('library') if can_add else None
+            library = [(f'library:{entry["slug"]}', _('{name} (device type library)').format(name=entry['name']))
+                       ] if entry else []
             item = inputs.build(info, f'field-{name}', value, request.user, scope=scope, help_text=help_text,
-                                extra=[('', '---------'), *new_names(import_, info, list(scope.values()))])
+                                extra=[('', '---------'), *library, *new_names(import_, info, list(scope.values()))])
+            item['can_add'] = can_add
             item['is_bad'] = name in bad
             in_use = value or name in bad or name in import_.options['columns'] or info.required
             (shown if in_use else more).append(item)
@@ -598,6 +680,7 @@ class RowView(StepMixin, View):
 
     def post(self, request, pk, number):
         import_, row = self.get_row(request, pk, number)
+        from_library = None
         if request.POST.get('action') in ('skip', 'use'):
             row.skip = request.POST['action'] == 'skip'
             if not row.skip:
@@ -609,14 +692,48 @@ class RowView(StepMixin, View):
             # Shown at once, also when a large file is checked again later.
             row.state = RowStateChoices.SKIPPED if row.skip else RowStateChoices.UNCHECKED
         else:
-            _type, current = self.current(request, import_, row)
+            import_type, current = self.current(request, import_, row)
             for name, before in current.items():
                 text = request.POST.get(f'field-{name}')
-                if text is not None and text.strip().replace('\r\n', '\n') != before.strip():
+                if name == 'device_type' and text and text.startswith('library:'):
+                    from_library = text.removeprefix('library:')
+                elif text is not None and text.strip().replace('\r\n', '\n') != before.strip():
                     row.edits[name] = text.strip()
+            if from_library:
+                self.add_from_library(request, import_, import_type, row, from_library)
         row.save(update_fields=['edits', 'skip', 'state'])
         import_.is_checked = False
         import_.save(update_fields=['is_checked', 'fixes'])
-        if import_.rows.count() > get_number('background_rows'):
-            return redirect('plugins:netbox_import:import_check', pk=pk)
-        return check(import_, request)
+        response = redirect('plugins:netbox_import:import_check', pk=pk)
+        if import_.rows.count() <= get_number('background_rows'):
+            response = check(import_, request)
+        if request.POST.get('action') == 'addtype':
+            # The row is saved, so nothing that was entered is lost. The form also has the search in the library.
+            row.refresh_from_db()
+            import_.refresh_from_db()
+            if group := type_group(import_, row):
+                address = reverse('plugins:netbox_import:import_panel', kwargs={'pk': pk})
+                return redirect(f'{address}?{urlencode({"key": group["key"], "action": "add"})}')
+        return response
+
+    @staticmethod
+    def add_from_library(request, import_, import_type, row, slug):
+        """Give the row a device type of the library, which is added with the import."""
+        info, group = import_type.fields['device_type'], type_group(import_, row)
+        entry = get_library().by_slug.get(slug)
+        if group is None or entry is None or not additions.can_add(request.user, info.model):
+            raise Http404
+        fixer = FixView()
+        made = fixer._add_from_library(request, import_, group, info, entry)
+        to = made[-1]['to']
+        if failed := additions.try_all(import_.fixes, made, request):
+            # It may have been added for another row in the meantime.
+            existing = find_existing(request, import_, group, info, to)
+            if existing is None:
+                messages.error(request, _('Device type {name} cannot be added: {error}').format(
+                    name=entry, error=next(iter(failed.values()))[:300]))
+                return
+            to = existing['to']
+        else:
+            fixer._keep_additions(import_, group, made)
+        row.edits.update(to)
