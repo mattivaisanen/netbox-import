@@ -88,11 +88,11 @@
   document.addEventListener('click', event => {
     const button = event.target.closest('[data-nbi-remove]');
     if (button) button.closest(button.dataset.nbiRemove).remove();
-    // Closes the form below a problem.
-    const close = event.target.closest('[data-nbi-close]');
-    if (close) {
+    // Closes the form below a problem. On a page of its own the form has no panel, and the link leads back.
+    const panel = event.target.closest('[data-nbi-close]')?.closest('[data-nbi-panel]');
+    if (panel) {
       event.preventDefault();
-      close.closest('[data-nbi-panel]').replaceChildren();
+      panel.replaceChildren();
     }
     // Shows a part of the page and hides the button's own part.
     const show = event.target.closest('[data-nbi-show]');
@@ -130,7 +130,7 @@
 
     document.addEventListener('submit', event => {
       const form = event.target;
-      if (!form.matches('[data-nbi-stay]') || !event.submitter) return;
+      if (!form.matches('[data-nbi-stay]') || !event.submitter || event.submitter.matches('[data-nbi-leave]')) return;
       event.preventDefault();
       const url = form.getAttribute('action'); // form.action is the button of that name
       const body = new FormData(form, event.submitter);

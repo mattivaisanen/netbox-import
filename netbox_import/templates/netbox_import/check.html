@@ -101,7 +101,7 @@
       {% if state %}<input type="hidden" name="state" value="{{ state }}">{% endif %}
       {% if shown_problem %}<input type="hidden" name="problem" value="{{ request.GET.problem }}">{% endif %}
       {% if request.GET.all %}<input type="hidden" name="all" value="1">{% endif %}
-      <div class="row g-2 align-items-end nbi-filter">
+      <div class="row g-2 align-items-end nbi-steady">
         <div class="col-12 col-md-6 col-xl-2">
           <label class="form-label small mb-1" for="filter-search">{% trans "Search" %}</label>
           <input id="filter-search" type="search" name="q" class="form-control" value="{{ search }}" placeholder="{% trans "Row or value" %}">

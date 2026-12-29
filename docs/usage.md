@@ -175,6 +175,11 @@ If rows have no device type, select one or add a new one for them. You are asked
 for each manufacturer. Objects that you add in this step, such as device types, sites
 and roles, are marked as new and can be selected for other rows, also in **Edit Row**.
 
+**Edit Row** can also add a missing device type. If the library has it, select it in the
+list. If not, select **Save Row And Add Device Type** to search the library or enter it.
+
+If the object that you add already exists, select **Use Existing** to use it for the rows.
+
 You can also import device types from a YAML or JSON file, including their
 interfaces and other components. Components are created for new device types only.
 

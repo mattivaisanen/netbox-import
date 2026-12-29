@@ -86,10 +86,28 @@ class Library:
         if not maker and len(key) < MIN_LENGTH:
             return None
         found = [entry for entry in self.by_name.get(key, ()) if not maker or same_maker(maker, entry.manufacturer)]
+        if not found:
+            found = self._with_other_maker_name(name, maker)
         if len(found) > 1:
             # The model says more than a part number that several models share.
             found = [entry for entry in found if words.model_key(entry.model) == key]
         return found[0] if len(found) == 1 else None
+
+    def _with_other_maker_name(self, name, maker):
+        """
+        Entries for a name that starts with the manufacturer as the library
+        does not write it, such as "Cisco Systems C9300-24T". What is left
+        must have letters and numbers: "9300" alone could be any model.
+        """
+        parts = name.split()
+        for index in range(1, len(parts)):
+            own_maker, model = ' '.join(parts[:index]), words.model_key(' '.join(parts[index:]))
+            if len(model) < MIN_LENGTH or not re.search(r'\d', model) or not re.search(r'[a-z]', model):
+                continue
+            if found := [entry for entry in self.by_name.get(model, ()) if same_maker(own_maker, entry.manufacturer)
+                         and (not maker or same_maker(maker, entry.manufacturer))]:
+                return found
+        return []
 
     def search(self, text, maker=''):
         """
@@ -133,8 +151,11 @@ def get_library():
     return Library()
 
 
-def maker_name(entry, maker, user):
-    """The name of the manufacturer in NetBox, which may differ from the one in the library."""
+def maker_name(entry, maker, user, text=''):
+    """
+    The name of the manufacturer in NetBox, which may differ from the one in
+    the library. `text` is the device type in the file, which can start with it.
+    """
     from dcim.models import Manufacturer
 
     known = dict(Manufacturer.objects.restrict(user, 'view').values_list('name', 'slug'))
@@ -143,5 +164,8 @@ def maker_name(entry, maker, user):
     wanted = words.simplify(entry.manufacturer)
     for name, slug in known.items():
         if words.simplify(name) == wanted or slug == slugify(entry.manufacturer):
+            return name
+    for name in sorted(known, key=len, reverse=True):
+        if text.casefold().startswith(f'{name.casefold()} ') and same_maker(name, entry.manufacturer):
             return name
     return entry.manufacturer

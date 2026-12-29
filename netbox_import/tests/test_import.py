@@ -274,6 +274,40 @@ class FlowTest(ImportTestCase):
             [('Oak Court', 'Edge', 'Hub 9'), *[('Birch Hall', 'Access', 'Hub 9')] * 2,
              ('Oak Court', 'Edge', 'Switch 24')])
 
+    def test_new_device_type_that_exists(self):
+        """Nothing is selected for a missing manufacturer, and an existing device type can be used instead."""
+        import_, page = self.check(['sw-1', 'Birch Hall', None, 'Hub 9', 'Access', 'active', None, None])
+        key = page.context['groups'][0]['key']
+        form = self.client.get(self.page('import_panel', import_), {'key': key, 'action': 'add'}).context
+        maker = next(item for item in form['inputs'] if item['name'] == 'data-manufacturer')
+        self.assertEqual((maker['value'], maker['options'][0][0]), ('', ''))
+        page = self.fix(import_, 'add', key, **{
+            'data-manufacturer': 'Acme', 'data-model': 'switch-24', 'data-u_height': '1'})
+        self.assertContains(page, 'Use Existing Device Type')
+        self.fix(import_, f'existing:{page.context["existing"]["value"]}', key)
+        self.import_rows(import_)
+        self.assertEqual(Device.objects.get().device_type, self.device_type)
+
+    def test_new_device_type_in_edit_row(self):
+        """The library finds a model after the full name of its manufacturer, which NetBox may have."""
+        Manufacturer.objects.create(name='Juniper Networks', slug='juniper-networks')
+        import_, _page = self.check(
+            ['sw-1', 'Birch Hall', None, 'Juniper Networks EX4300-48T', 'Access', 'active', None, None],
+            ['sw-2', 'Birch Hall', None, 'Hub 9', 'Access', 'active', None, None])
+        address = self.page('import_row', import_, number=2)
+        options = next(item for item in self.client.get(address).context['inputs']
+                       if item['name'] == 'field-device_type')['options']
+        value = next(value for value, _label in options if value.startswith('library:'))
+        self.client.post(address, {'action': 'save', 'field-device_type': value})
+        response = self.client.post(
+            self.page('import_row', import_, number=3), {'action': 'addtype', 'field-name': 'sw-3'}, follow=True)
+        self.assertContains(response, 'Search the device type library')
+        self.import_rows(import_)
+        self.assertEqual(
+            list(Device.objects.values_list('device_type__manufacturer__name', 'device_type__model')),
+            [('Juniper Networks', 'EX4300-48T')])
+        self.assertEqual(import_.rows.get(number=3).edits, {'name': 'sw-3'})
+
     def test_many_new_device_types_of_a_new_manufacturer(self):
         import_, page = self.check(*(
             [f'hub-{number}', 'Birch Hall', 'Newco', f'Z{number}Q', 'Access', 'active', None, None]
