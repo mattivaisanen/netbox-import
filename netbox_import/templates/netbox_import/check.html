@@ -138,9 +138,20 @@
       </div>
     </div>
   {% endif %}
+  {% if can_select %}
+    {# import.js counts the selected rows. The bar is always there, so that nothing moves when a row is selected. #}
+    <form id="nbi-select" method="post" action="{% url 'plugins:netbox_import:import_rows' pk=import.pk %}?{{ request.GET.urlencode }}" hx-post="{% url 'plugins:netbox_import:import_rows' pk=import.pk %}?{{ request.GET.urlencode }}" hx-target="#htmx-modal-content" class="nbi-bar card-body border-bottom py-2 d-flex flex-wrap align-items-center gap-2">
+      {% csrf_token %}
+      <input type="hidden" name="all" value="" data-nbi-count="{{ edit_count }}">
+      <button type="submit" class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#htmx-modal" disabled><i class="mdi mdi-pencil me-1" aria-hidden="true"></i>{% trans "Edit Selected Rows" %}</button>
+      <span class="text-secondary" role="status" data-nbi-selected data-nbi-none="{% trans "Select rows to change their values together." %}" data-nbi-one="{% trans "1 row selected" %}" data-nbi-many="{% trans "{count} rows selected" %}">{% trans "Select rows to change their values together." %}</span>
+      <button type="button" class="btn btn-sm btn-ghost-primary" data-nbi-select-all hidden>{% blocktrans count counter=edit_count %}Select {{ counter }} Row{% plural %}Select All {{ counter }} Rows{% endblocktrans %}</button>
+    </form>
+  {% endif %}
   <div class="table-responsive nbi-width">
     <table class="table table-hover object-list nbi-table">
       <thead><tr>
+        <th scope="col" class="w-1">{% if can_select %}<input type="checkbox" class="form-check-input m-0 align-middle" data-nbi-select-page autocomplete="off" aria-label="{% trans "Select all rows on this page" %}">{% endif %}</th>
         <th scope="col">{% trans "Row" %}</th><th scope="col" class="nbi-result">{% trans "Result" %}</th>
         {% for name, label in columns %}<th scope="col" data-nbi-column="{{ name }}">{{ label }}</th>{% endfor %}
         <th scope="col"><span class="visually-hidden">{% trans "Actions" %}</span></th>
@@ -148,6 +159,7 @@
       <tbody>
         {% for item in rows %}
           <tr data-nbi-row="{{ item.row.number }}"{% if item.is_skipped %} class="nbi-skipped"{% endif %}>
+            <td>{% if item.can_edit %}<input type="checkbox" class="form-check-input m-0 align-middle" form="nbi-select" name="row" value="{{ item.row.number }}" data-nbi-select autocomplete="off" aria-label="{% blocktrans with number=item.row.number %}Select row {{ number }}{% endblocktrans %}">{% endif %}</td>
             <td>
               <button type="button" class="btn btn-sm btn-ghost-secondary nbi-open" data-nbi-details="details-{{ item.row.number }}" aria-expanded="false" aria-controls="details-{{ item.row.number }}" aria-label="{% blocktrans with number=item.row.number %}Row {{ number }}, all columns{% endblocktrans %}" title="{% trans "Show all columns" %}"><i class="mdi mdi-chevron-right" aria-hidden="true"></i>{{ item.row.number }}</button>
             </td>
@@ -173,10 +185,10 @@
             </td>
           </tr>
           <tr id="details-{{ item.row.number }}" class="nbi-details" hidden>
-            <td colspan="{{ columns|length|add:3 }}"><div class="nbi-unfold"><div>{% include 'netbox_import/inc/file_columns.html' with items=item.file_columns %}</div></div></td>
+            <td colspan="{{ columns|length|add:4 }}"><div class="nbi-unfold"><div>{% include 'netbox_import/inc/file_columns.html' with items=item.file_columns %}</div></div></td>
           </tr>
         {% empty %}
-          <tr><td class="text-secondary" colspan="{{ columns|length|add:3 }}">{% if is_filtered or shown_problem %}{% trans "No rows match the filter." %} <a href="?state=#nbi-rows">{% trans "Show All Rows" %}</a>{% else %}{% trans "None" %}{% endif %}</td></tr>
+          <tr><td class="text-secondary" colspan="{{ columns|length|add:4 }}">{% if is_filtered or shown_problem %}{% trans "No rows match the filter." %} <a href="?state=#nbi-rows">{% trans "Show All Rows" %}</a>{% else %}{% trans "None" %}{% endif %}</td></tr>
         {% endfor %}
       </tbody>
     </table>

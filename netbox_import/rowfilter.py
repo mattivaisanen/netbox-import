@@ -87,6 +87,11 @@ class RowFilter:
                 pk__in=[pk for pk, _number, found in self.found if state not in STATES or found in STATES[state]])
         return import_.rows.all()
 
+    def to_edit(self, state):
+        """The numbers of the found rows that can still be edited."""
+        return [number for _pk, number, found in self.found
+                if (state not in STATES or found in STATES[state]) and found not in RowStateChoices.DONE]
+
     def to_skip(self, state, skipped):
         """The numbers of the found rows that can still be skipped. `skipped`: rows left out already."""
         return [number for _pk, number, found in self.found

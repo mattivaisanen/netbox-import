@@ -1,0 +1,27 @@
+{% load i18n %}
+<form method="post" action="{% url 'plugins:netbox_import:import_rows' pk=import.pk %}" data-nbi-once data-nbi-stay="rows">
+  {% csrf_token %}
+  <input type="hidden" name="row" value="{{ numbers }}">
+  <div class="modal-header">
+    <h2 class="modal-title fs-3">{% blocktrans count counter=count %}Edit {{ counter }} Row{% plural %}Edit {{ counter }} Rows{% endblocktrans %}</h2>
+    {% if is_modal %}<button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{% trans "Close" %}"></button>{% endif %}
+  </div>
+  <div class="modal-body nbi-steady">
+    <p class="text-secondary">{% trans "Only the fields that you change are updated. Names, serial numbers and addresses are different for each row, so change them in Edit Row." %}</p>
+    <div class="row g-3">
+      {% for input in inputs %}{% include 'netbox_import/inc/rows_field.html' %}{% endfor %}
+    </div>
+    {% if more %}
+      <details class="mt-3">
+        <summary class="text-primary">{% trans "Additional fields" %}</summary>
+        <div class="row g-3 mt-0">
+          {% for input in more %}{% include 'netbox_import/inc/rows_field.html' %}{% endfor %}
+        </div>
+      </details>
+    {% endif %}
+  </div>
+  <div class="modal-footer">
+    <a class="btn btn-outline-secondary" href="{% url 'plugins:netbox_import:import_check' pk=import.pk %}"{% if is_modal %} data-bs-dismiss="modal"{% endif %}>{% trans "Cancel" %}</a>
+    <button type="submit" name="action" value="save" class="btn btn-primary">{% blocktrans count counter=count %}Save {{ counter }} Row{% plural %}Save {{ counter }} Rows{% endblocktrans %}</button>
+  </div>
+</form>

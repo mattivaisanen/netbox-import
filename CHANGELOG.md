@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.7.0 (2026-12-29)
+## 0.8.0 (2026-12-29)
 
 Changed:
 
@@ -15,6 +15,19 @@ Fixed:
 - Selecting a field under "Values For All Rows" had no effect, because the field for
   the value did not appear.
 - A value for every row no longer replaces a field that was cleared in Edit Row.
+
+## 0.7.0 (2026-12-29)
+
+New:
+
+- Several rows can be edited together on Check Rows. Select the rows, or all rows that
+  the filter finds, and set the site, device type, role or other fields for all of them.
+  Fields that are not changed keep the value of each row.
+
+Fixed:
+
+- A value that is entered in Edit Row is used, also when the field was left blank for
+  that row before.
 
 ## 0.6.0 (2026-12-29)
 

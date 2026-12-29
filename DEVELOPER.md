@@ -73,6 +73,11 @@ A fix answers a group of problems. The list on the import is applied to the
 rows at every check (`fixes.py`), so each fix can be taken back alone. New
 objects are fixes too and are created with the import (`additions.py`).
 
+Edit Rows (`views/edit_rows.py`) makes one `edit` fix for each field, so it can be undone
+like any other. These values come after `ImportRow.edits`. When one of the rows is
+edited on its own later, `take_out` ends the fix for that row first. So the latest answer
+always counts.
+
 ## Device type library
 
 `device_type_library.zip` is a packed copy of the NetBox device type library
