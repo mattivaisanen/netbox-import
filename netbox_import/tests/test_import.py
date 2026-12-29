@@ -2,6 +2,7 @@
 import io
 from unittest import mock
 
+import netaddr
 from django.contrib.contenttypes.models import ContentType
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import RequestFactory, TestCase, override_settings
@@ -23,7 +24,7 @@ from dcim.models import (
     Site,
 )
 from extras.models import CachedValue
-from ipam.models import IPAddress, Prefix
+from ipam.models import VLAN, IPAddress, Prefix
 from netbox.registry import registry
 from netbox.views.generic import BulkImportView
 from users.models import ObjectPermission, User
@@ -32,6 +33,7 @@ from virtualization.models import Cluster, ClusterType, VirtualMachine
 from ..columns import guess_type, suggest
 from ..import_types import get_type
 from ..jobs import job_request
+from ..masks import Masks
 from ..middleware import ImportPageMiddleware
 from ..models import Import, SavedMatch
 from ..runner import Runner
@@ -440,6 +442,76 @@ class FlowTest(ImportTestCase):
         self.assertEqual(import_.check_result['groups'][0]['kind'], 'taken')
         device = Device.objects.get(name='sw-2')
         self.assertEqual((device.serial, str(device.primary_ip4)), ('B-77', '192.0.2.2/25'))
+
+
+class VlanInterfaceTest(ImportTestCase):
+    """The management interface is named after the VLAN of the prefix."""
+    headers = ['Name', 'Site', 'Manufacturer', 'Model', 'Role', 'Status', 'IP', 'Management interface']
+
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        cls.vlan = VLAN.objects.create(vid=100, name='Management')
+        Prefix.objects.create(prefix='198.51.100.0/24', vlan=cls.vlan)
+        Prefix.objects.create(prefix='198.51.100.128/26')  # smaller, and without a VLAN
+        Prefix.objects.create(prefix='203.0.113.0/24', vlan=VLAN.objects.create(vid=200, name='Cameras'))
+        # Without a VLAN, the port that this device type brings is used.
+        InterfaceTemplate.objects.create(
+            device_type=cls.device_type, name='oob', type='1000base-t', mgmt_only=True)
+
+    def row(self, name, address, interface=None):
+        return [name, 'Birch Hall', 'Acme', 'Switch 24', 'Access', 'active', address, interface]
+
+    def holder(self, name):
+        """The interface with the primary address of a device."""
+        interface = Device.objects.get(name=name).primary_ip4.assigned_object
+        return interface.name, interface.type, interface.mgmt_only
+
+    def existing(self, name, address, interface):
+        device = self.device(name)
+        port = Interface.objects.create(device=device, name=interface, type='other')
+        device.primary_ip4 = IPAddress.objects.create(address=address, assigned_object=port)
+        device.save()
+
+    def test_names(self):
+        self.existing('sw-6', '198.51.100.6/24', 'eth0')
+        self.existing('sw-7', '198.51.100.70/24', 'eth0')
+        self.existing('sw-8', '198.51.100.80/24', 'Vlan100')
+        import_, page = self.check(
+            self.row('sw-1', '198.51.100.1'), self.row('sw-2', '198.51.100.2', 'Port 9'),
+            self.row('sw-3', '198.51.100.130'), self.row('sw-4', '192.0.2.4'),
+            self.row('sw-5', '198.51.100.5, 203.0.113.5'),  # two VLANs, one interface
+            self.row('sw-6', '198.51.100.6'),  # has the address already
+            self.row('sw-7', '198.51.100.7'),  # has an interface for management already
+            self.row('sw-8', '203.0.113.8'),  # moves to another VLAN
+            headers=self.headers)
+        self.assertContains(page, 'Interface: Vlan100')
+        names = ['Vlan100', 'Port 9', 'oob', 'oob', 'oob', 'eth0', 'eth0', 'Vlan200']
+        self.assertEqual([row.preview['mgmt_ip']['interface'] for row in import_.rows.all()], names)
+        self.import_rows(import_)
+        self.assertEqual([self.holder(f'sw-{number}')[0] for number in range(1, 9)], names)
+        self.assertEqual(self.holder('sw-1'), ('Vlan100', 'virtual', False))
+        self.assertFalse(Interface.objects.filter(device__name__in=['sw-6', 'sw-7'], name__startswith='Vlan').exists())
+
+    def test_default_name_for_all_rows(self):
+        import_, _page = self.check(self.row('sw-1', '198.51.100.1'), headers=self.headers, mgmt_name='fixed')
+        self.assertEqual(import_.rows.get().preview['mgmt_ip']['interface'], 'oob')
+
+    def test_virtual_machine(self):
+        cluster = Cluster.objects.create(name='C1', type=ClusterType.objects.create(name='T', slug='t'))
+        self.check(['vm-1', cluster.name, 'active', '198.51.100.1'], headers=['Name', 'Cluster', 'Status', 'IP'],
+                   label='virtualization.virtualmachine')
+        self.import_rows(Import.objects.latest('pk'))
+        self.assertEqual(VirtualMachine.objects.get().primary_ip4.assigned_object.name, 'Vlan100')
+
+    def test_hidden_vlan_is_not_used(self):
+        user = User.objects.create_user('limited')
+        permission = ObjectPermission.objects.create(name='Prefixes', actions=['view'])
+        permission.object_types.add(ContentType.objects.get_for_model(Prefix))
+        permission.users.add(user)
+        address = netaddr.IPAddress('198.51.100.1')
+        self.assertEqual(Masks(self.admin).vlan_of(address, None), 100)
+        self.assertIsNone(Masks(user).vlan_of(address, None))
 
 
 class DnsNameTest(ImportTestCase):

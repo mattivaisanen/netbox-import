@@ -157,6 +157,7 @@
                 {% if cell.changed %}<span class="text-secondary text-decoration-line-through">{{ cell.old|default:"—"|truncatechars:60 }}</span> <span class="fw-bold">{{ cell.text|default:"—"|truncatechars:60 }}</span>
                 {% elif cell.bad %}<span class="text-danger fw-bold"><i class="mdi mdi-alert" aria-hidden="true"></i> {{ cell.text|truncatechars:60 }}{% if not cell.text %}{% trans "Missing" %}{% endif %}</span>
                 {% else %}{{ cell.text|default:"—"|truncatechars:60 }}{% endif %}
+                {% if cell.interface %}<div class="small text-secondary">{% blocktrans with name=cell.interface %}Interface: {{ name }}{% endblocktrans %}</div>{% endif %}
                 {% if cell.remark %}<div class="small {% if cell.attention %}text-orange{% else %}text-secondary{% endif %}">{{ cell.remark }}</div>{% endif %}
               </td>
             {% endfor %}
