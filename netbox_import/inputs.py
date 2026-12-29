@@ -35,7 +35,8 @@ def options_for(info, user, scope=None, by_pk=False, limit=MAX_OPTIONS):
              f'{obj.manufacturer} {obj}' if by_pk and info.model is DeviceType else str(obj)) for obj in objects]
 
 
-def build(info, name, value, user, scope=None, required=False, label=None, by_pk=False, help_text='', extra=()):
+def build(info, name, value, user, scope=None, required=False, label=None, by_pk=False, help_text='', extra=(),
+          error=''):
     """What inc/input.html needs to show one field."""
     options = options_for(info, user, scope, by_pk)
     value = '' if value is None else str(value)
@@ -49,5 +50,5 @@ def build(info, name, value, user, scope=None, required=False, label=None, by_pk
     return {
         'name': name, 'id': f'id_{name}', 'label': label or info.label, 'value': value, 'options': options,
         'required': required, 'help_text': help_text, 'is_long': info.name == 'comments',
-        'is_number': info.kind == 'integer',
+        'is_number': info.kind == 'integer', 'error': error,
     }

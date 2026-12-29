@@ -85,6 +85,34 @@
     update();
   }
 
+  // Step 2: a field that is selected under "Add a Value to Every Row" appears below the list, ready for its value.
+  const more = document.querySelector('[data-nbi-constant-field]');
+  if (more) {
+    const added = name => document.querySelector(`[data-nbi-constant="${name}"]`);
+    const ready = name => {
+      const input = added(name).querySelector('select, textarea, input:not([type=hidden])');
+      (more.tomselect || more).blur();
+      if (more.tomselect) more.tomselect.clear(true);
+      else more.value = '';
+      (input.tomselect || input).focus();
+    };
+    more.addEventListener('htmx:configRequest', event => {
+      if (!added(more.value)) return;
+      event.preventDefault(); // it is there already
+      ready(more.value);
+    });
+    // The message about a missing value goes away with the value.
+    document.getElementById('nbi-constants').addEventListener('change', event => {
+      event.target.closest('[data-nbi-constant]')?.querySelector('[data-nbi-error]')?.remove();
+    });
+    document.addEventListener('htmx:afterSettle', event => {
+      const name = event.detail.requestConfig?.elt === more && more.value;
+      if (!name || !added(name)) return;
+      update();
+      ready(name);
+    });
+  }
+
   document.addEventListener('click', event => {
     const button = event.target.closest('[data-nbi-remove]');
     if (button) button.closest(button.dataset.nbiRemove).remove();

@@ -43,14 +43,15 @@ class ColumnsView(StepMixin, View):
             options = {**default_options(import_type), **(saved.options if saved else {}), **options}
         return self.render(request, import_, import_type, matches, options, samples, saved)
 
-    def render(self, request, import_, import_type, matches, options, samples, saved=None, error=''):
+    def render(self, request, import_, import_type, matches, options, samples, saved=None, error='',
+               check_values=False):
         rows = []
         for index, (header, match) in enumerate(zip(import_.headers, matches)):
             found = list(dict.fromkeys(cells[index] for cells in samples if cells[index]))
             rows.append({'index': index, 'header': header, 'samples': ', '.join(found[:3])[:80], **match})
         listed = {info.name for info in import_type.fields.values()}
         constants = [
-            constant_input(import_type.fields[name], text, request.user)
+            constant_input(import_type, name, text, request.user, check_values)
             for name, text in options.get('constants', {}).items() if name in listed
         ]
         return render(request, self.template_name, {
@@ -60,6 +61,7 @@ class ColumnsView(StepMixin, View):
             'field_groups': grouped(sorted(import_type.fields.values(), key=lambda info: not info.required)),
             'value_groups': grouped(info for info in import_type.fields.values() if info.is_value),
             'name_fields': [info for info in import_type.fields.values() if info.is_value and not info.group],
+            'example_field': example_field(import_type),
             'lifecycle_fields': ' '.join(lifecycle.names_in(import_type.fields)),
             'match_rules': import_type.match_rules,
             'has_comments': 'comments' in import_type.fields,
@@ -84,10 +86,13 @@ class ColumnsView(StepMixin, View):
                 field=import_type.fields[twice[0]].label)
         elif not any(matched):
             error = _('Match at least one column to a NetBox field.')
+        elif missing := [import_type.fields[name].label for name, text in options['constants'].items() if not text]:
+            error = _('Enter a value for {fields}, or remove the field from "Add a Value to Every Row".').format(
+                fields=', '.join(str(label) for label in missing))
         if error:
             matches = matches_of(import_, matched)
             samples = list(import_.rows.values_list('values', flat=True))
-            return self.render(request, import_, import_type, matches, options, samples, error=error)
+            return self.render(request, import_, import_type, matches, options, samples, error=error, check_values=True)
         self.remember(request, import_, options)
         import_.options = options
         import_.is_checked = False
@@ -171,7 +176,7 @@ def read_options(post, import_type, import_, matched):
     options['remember'] = bool(post.get('remember'))
     options['name_from'] = [name for name in post.getlist('name_from') if name in import_type.fields]
     for name in post.getlist('constant'):
-        if name in import_type.fields and import_type.fields[name].is_value and name not in matched:
+        if name in import_type.fields and import_type.fields[name].is_value:
             options['constants'][name] = post.get(f'constant-{name}', '').strip()[:1000]
     options['columns'] = matched
     options['comment_columns'] = [
@@ -181,13 +186,28 @@ def read_options(post, import_type, import_, matched):
     return options
 
 
-def constant_input(info, value, user):
-    help_text = _('Applies only to rows with a rack position.') if info.name == 'face' else ''
-    return {**inputs.build(info, f'constant-{info.name}', value, user, help_text=help_text), 'field': info.name}
+def example_field(import_type):
+    """The field in the explanation of "Add a Value to Every Row"."""
+    for name in ('site', 'status'):
+        if name in import_type.fields:
+            return name
+    return ''
+
+
+def constant_input(import_type, name, value, user, check_values=False):
+    """One field under "Add a Value to Every Row". Nothing is selected until the user does so."""
+    info = import_type.fields[name]
+    return {
+        **inputs.build(
+            info, f'constant-{name}', value, user, extra=[('', _('Select a value'))],
+            help_text=_('Applies only to rows with a rack position.') if name == 'face' else '',
+            error=_('Enter a value or remove this field.') if check_values and not value else ''),
+        'field': name, 'plural': import_type.plural,
+    }
 
 
 class ConstantView(StepMixin, View):
-    """One more field under "Values For All Rows"."""
+    """One more field under "Add a Value to Every Row"."""
 
     def get(self, request, pk):
         import_ = self.get_import(request, pk)
@@ -196,5 +216,5 @@ class ConstantView(StepMixin, View):
         if info is None or not info.is_value:
             return HttpResponse('')
         return render(request, 'netbox_import/inc/constant.html', {
-            'input': constant_input(info, '', request.user),
+            'input': constant_input(import_type, info.name, '', request.user),
         })

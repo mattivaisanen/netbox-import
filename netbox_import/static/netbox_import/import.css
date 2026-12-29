@@ -9,6 +9,8 @@
 .nbi-grow { flex: 1 1 18rem; min-width: 0; }
 /* A button next to a select, as high as the select. */
 .nbi-beside { min-height: calc(2em * var(--tblr-body-line-height)); }
+/* Below the label of the field that it removes. */
+.nbi-constant > .nbi-beside { margin-top: 1.75rem; }
 .nbi-select { width: 12rem; max-width: 100%; }
 /* Long values are cut, so that a list always has the same size. One that shrinks when it loses focus moves
    the buttons beside and below it away from under a click. */

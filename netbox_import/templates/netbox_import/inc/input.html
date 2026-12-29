@@ -9,4 +9,5 @@
 {% else %}
   <input id="{{ input.id }}" name="{{ input.name }}" type="text"{% if input.is_number %} inputmode="numeric"{% endif %} class="form-control{% if input.is_bad %} is-invalid{% endif %}" value="{{ input.value }}"{% if bare %} aria-label="{{ input.label }}"{% endif %}>
 {% endif %}
+{% if input.error %}<div class="form-text text-danger" data-nbi-error>{{ input.error }}</div>{% endif %}
 {% if input.help_text %}<div class="form-text">{{ input.help_text }}</div>{% endif %}
