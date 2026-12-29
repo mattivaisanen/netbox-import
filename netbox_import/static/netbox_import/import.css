@@ -9,15 +9,13 @@
 .nbi-grow { flex: 1 1 18rem; min-width: 0; }
 /* A button next to a select, as high as the select. */
 .nbi-beside { min-height: calc(2em * var(--tblr-body-line-height)); }
-/* Always the same size. A list that shrinks when it loses focus moves the button beside it away from under a click. */
 .nbi-select { width: 12rem; max-width: 100%; }
-.nbi-select .ts-control { flex-wrap: nowrap; }
-.nbi-select .ts-control > .item { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.nbi-select .ts-control > input { min-width: 0; }
+/* Long values are cut, so that a list always has the same size. One that shrinks when it loses focus moves
+   the buttons beside and below it away from under a click. */
+.nbi-steady .ts-control { flex-wrap: nowrap; }
+.nbi-steady .ts-control > .item { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nbi-steady .ts-control > input { min-width: 0; }
 .nbi-table td { vertical-align: middle; }
-/* The filter above the rows: long values are cut, so that all fields have one height. */
-.nbi-filter .ts-control { flex-wrap: nowrap; }
-.nbi-filter .ts-control > .item { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Long lists inside a problem scroll, so that the next problem stays in reach. */
 .nbi-list { max-height: 24rem; overflow: auto; }
 .nbi-cell { max-width: 20rem; overflow-wrap: break-word; }

@@ -1,13 +1,20 @@
 {% load i18n %}
 <form method="post" action="{% url 'plugins:netbox_import:import_row' pk=import.pk number=row.number %}" data-nbi-once data-nbi-stay="{{ row.number }}">
   {% csrf_token %}
+  {# Enter in a field uses the first button of the form. #}
+  <button type="submit" name="action" value="save" class="visually-hidden" tabindex="-1" aria-hidden="true"></button>
   <div class="modal-header">
     <h2 class="modal-title fs-3">{% blocktrans with number=row.number %}Edit Row {{ number }}{% endblocktrans %}</h2>
     {% if is_modal %}<button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{% trans "Close" %}"></button>{% endif %}
   </div>
-  <div class="modal-body">
+  <div class="modal-body nbi-steady">
     <div class="row g-3">
-      {% for input in inputs %}<div class="col-12 {% if input.is_long %}{% else %}col-md-6{% endif %}">{% include 'netbox_import/inc/input.html' %}</div>{% endfor %}
+      {% for input in inputs %}
+        <div class="col-12 {% if input.is_long %}{% else %}col-md-6{% endif %}">
+          {% include 'netbox_import/inc/input.html' %}
+          {% if input.can_add %}<button type="submit" name="action" value="addtype" class="btn btn-outline-primary mt-2" data-nbi-leave>{% trans "Save Row And Add Device Type" %}</button>{% endif %}
+        </div>
+      {% endfor %}
     </div>
     {% if more %}
       <details class="mt-3">

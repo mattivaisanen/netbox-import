@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.3.2 (2026-12-29)
+
+New:
+
+- A new device type can be added from Edit Row. If the device type library has it,
+  it is in the list. Otherwise, **Save Row And Add Device Type** opens the form with
+  the search.
+- If a new object already exists, it can be used for the rows with one button.
+- The device type library is also searched when a device type in the file starts with
+  the full name of the manufacturer.
+
+Fixed:
+
+- **Cancel** works when the form to add or select an object is on its own page, for
+  example after an error.
+- The form to add an object does not select the first manufacturer in the list when
+  the file has none.
+- The first click on Save Row works after a value is selected in a list. The button
+  moved, so the click was lost.
+- Enter in a field of Edit Row saves the row. It skipped the row before.
+
 ## 0.3.1 (2026-12-29)
 
 Changed:

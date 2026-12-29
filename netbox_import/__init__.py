@@ -12,7 +12,7 @@ class NetBoxImportConfig(PluginConfig):
     name = 'netbox_import'
     verbose_name = 'Import'
     description = 'Import devices, virtual machines, IP addresses and more into NetBox from Excel and CSV files.'
-    version = '0.3.1'
+    version = '0.3.2'
     author = 'Matti'
     base_url = 'import'
     # Only claim what is tested (.github/workflows/test.yml).
