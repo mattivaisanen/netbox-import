@@ -6,7 +6,7 @@ imported here, with the same form behind it. So required fields, allowed
 values and all validation are NetBox's own, and types from other plugins
 work too.
 """
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import cached_property, lru_cache
 from importlib import import_module
 from importlib.util import find_spec
@@ -18,6 +18,7 @@ from django.urls import NoReverseMatch, Resolver404, resolve, reverse
 from django.utils.text import capfirst
 from django.utils.translation import gettext_lazy as _
 
+from dcim.models import Manufacturer
 from netbox.registry import registry
 from netbox.views.generic import BulkImportView
 from utilities.permissions import get_permission_for_model
@@ -38,6 +39,7 @@ SCOPES = {
     'rack': ('site', 'location'),
     'parent': ('site', 'device', 'virtual_machine'),
     'device_type': ('manufacturer',),
+    'module_type': ('manufacturer',),
     'device_bay': ('parent',),
     'interface': ('device', 'virtual_machine'),
     'bridge': ('device', 'virtual_machine'),
@@ -45,6 +47,14 @@ SCOPES = {
     'vlan': ('vlan_group', 'vlan_site'),
     'untagged_vlan': ('vlan_group',),
 }
+
+#: The type of the plugin netbox-lifecycle. One object has the dates of one device type or module type.
+LIFECYCLE = 'netbox_lifecycle.hardwarelifecycle'
+#: Its dates and texts. They can also be columns of a list of devices, with this prefix. See lifecycle.py.
+LIFECYCLE_DATES = ('end_of_sale', 'end_of_maintenance', 'end_of_security', 'last_contract_attach',
+                   'last_contract_renewal', 'end_of_support')
+LIFECYCLE_TEXTS = ('notice', 'documentation')
+LIFECYCLE_PREFIX = 'lifecycle_'
 
 #: Columns shown first in the list of rows.
 SHOW_FIRST = ('name', 'address', 'prefix', 'vid', 'model', 'device', 'virtual_machine', 'role', 'device_type', 'type',
@@ -62,6 +72,12 @@ class MatchRule:
     narrow: tuple = ()
     #: Compared even when blank: no VRF means the global table.
     exact: tuple = ()
+    #: Take the place of `required` when the row has no value for that.
+    instead: tuple = ()
+
+    def required_in(self, record):
+        """The fields that identify this row."""
+        return self.instead if self.instead and not record.get(self.required[0]) else self.required
 
 
 MATCH_RULES = {
@@ -76,6 +92,7 @@ MATCH_RULES = {
     ),
     'ipam.ipaddress': (MatchRule('address', _('Address and VRF'), ('address',), (), ('vrf',)),),
     'ipam.prefix': (MatchRule('prefix', _('Prefix and VRF'), ('prefix',), (), ('vrf',)),),
+    LIFECYCLE: (MatchRule('hardware', _('Device type or module type'), ('device_type',), instead=('module_type',)),),
     'ipam.vlan': (MatchRule('vid', _('VLAN ID, with group and site if given'), ('vid',), ('group', 'site')),),
 }
 
@@ -96,6 +113,8 @@ class Field:
     help_text: str = ''
     #: False for what this plugin adds, such as the management IP address.
     native: bool = True
+    #: Heading in the list of fields, for fields that belong to another object than the row.
+    group: str = ''
     choices: list = field(default_factory=list)
 
     @property
@@ -142,8 +161,9 @@ def _kind(model, name, form_field):
 class ImportType:
     """One type of object, with NetBox's import view for it."""
 
-    def __init__(self, view_class):
+    def __init__(self, view_class, user=None):
         self.view_class = view_class
+        self.user = user
         self.model = view_class.queryset.model
         self.label = self.model._meta.label_lower
 
@@ -190,6 +210,13 @@ class ImportType:
             found['mgmt_interface'] = Field('mgmt_interface', _('Management interface name'), 'text', native=False)
         elif self.has_mac:
             found['mac_address'] = Field('mac_address', _('MAC address'), 'mac', native=False)
+        if self.label == 'dcim.device':
+            found.update(_lifecycle_fields(self.user))
+        elif self.label == LIFECYCLE and 'manufacturer' not in found:
+            # Its form finds a device type by the model only, but several manufacturers can have the same model.
+            by_name = forms.ModelChoiceField(Manufacturer.objects.all(), to_field_name='name', required=False)
+            found = {'manufacturer': Field('manufacturer', _('Manufacturer'), 'object', form_field=by_name,
+                                           native=False), **found}
         for name in self.view_class.related_object_forms:
             found[name] = Field(name, capfirst(name.replace('-', ' ')), 'parts', native=False)
         found['id'] = Field('id', _('NetBox ID'), 'id', native=False)
@@ -215,7 +242,7 @@ class ImportType:
 
     def column_order(self, names):
         """Which of these fields the list of rows shows, most useful first."""
-        order = {name: index for index, name in enumerate(SHOW_FIRST)}
+        order = {name: index for index, name in enumerate(dict.fromkeys((*SHOW_FIRST, *self.fields)))}
         return sorted(names, key=lambda name: order.get(name, len(order)))
 
 
@@ -227,10 +254,30 @@ def has_fixed_type(view_class):
     return view_class.queryset is not None and view_class.model_form is not None
 
 
-def get_type(label):
-    """The ImportType of 'app.model', or None."""
+def _lifecycle_fields(user):
+    """The fields of a hardware lifecycle, for a list of devices. None without netbox-lifecycle or the permission."""
+    source = get_type(LIFECYCLE)
+    if source is None or user is not None and not any(
+            user.has_perm(get_permission_for_model(source.model, action)) for action in ('add', 'change')):
+        return {}
+    found = {}
+    for name in (*LIFECYCLE_DATES, *LIFECYCLE_TEXTS):
+        if info := source.fields.get(name):
+            # "Documentation" alone could be about the device.
+            label = info.label if name in LIFECYCLE_DATES else _('Lifecycle {name}').format(name=info.label.lower())
+            found[LIFECYCLE_PREFIX + name] = replace(
+                info, name=LIFECYCLE_PREFIX + name, label=label, required=False, native=False,
+                group=_('Hardware Lifecycle Of The Device Type'))
+    return found
+
+
+def get_type(label, user=None):
+    """
+    The ImportType of 'app.model', or None. With `user`, its fields are those
+    that this user may import.
+    """
     view_class = _import_view(str(label))
-    return ImportType(view_class) if view_class and has_fixed_type(view_class) else None
+    return ImportType(view_class, user) if view_class and has_fixed_type(view_class) else None
 
 
 @lru_cache(maxsize=None)

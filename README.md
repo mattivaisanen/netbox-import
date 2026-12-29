@@ -33,6 +33,9 @@ without reformatting them first.
 - **Creates the management interface, IP address and MAC address** of a device or
   virtual machine from the same row. An address without a mask uses the mask of
   the matching prefix.
+- **Imports hardware lifecycle dates**, such as the end of support, from a list of
+  models or from columns in a list of devices. This requires the
+  [NetBox Lifecycle](https://github.com/DanSheps/netbox-lifecycle) plugin.
 - **Supports partial imports.** Rows without problems can be imported first.
 - **Can undo an import**, unless the objects have been changed since.
 - **Remembers** column matches and corrections for files with the same columns.
@@ -49,13 +52,15 @@ sent to other services.
 - Optional: with
   [netbox-change-approval](https://github.com/mattivaisanen/netbox-change-approval)
   installed, imported changes wait for approval like any other change.
+- Optional: [NetBox Lifecycle](https://github.com/DanSheps/netbox-lifecycle) for
+  hardware lifecycle dates (tested with 1.1.11).
 
 ## Installation
 
 In NetBox's Python environment:
 
 ```bash
-pip install git+https://github.com/mattivaisanen/netbox-import.git@v0.2.0
+pip install git+https://github.com/mattivaisanen/netbox-import.git@v0.3.0
 ```
 
 Add it to `configuration.py`:
@@ -82,8 +87,16 @@ usual NetBox permissions for the objects that they import. See
 
 ## Upgrading
 
-Back up the database, install the new release tag with `pip install --upgrade`,
-run `migrate` and `collectstatic` again and restart NetBox and its worker. The
+Back up the database and install the new release tag with `pip install --upgrade`.
+Then run these commands, and restart NetBox and its worker:
+
+```bash
+cd /opt/netbox/netbox
+python manage.py migrate
+python manage.py collectstatic --no-input
+```
+
+Without `collectstatic`, the pages keep the old stylesheet and can look wrong. The
 [changelog](CHANGELOG.md) lists what changes.
 
 ## Uninstalling

@@ -83,6 +83,7 @@ types with a similar but not identical name, because they are usually other mode
 | --- | --- |
 | Device types do not exist, but are in the device type library | Add the selected device types |
 | An object does not exist in NetBox | Use a similar object, add it, select another, or leave the field blank |
+| A site or location is a street address | Use the site that has this physical address in NetBox |
 | Many locations or racks do not exist | Add all of them, or leave the field blank |
 | A column contains other text, such as a remark in the IP address column | Move the text to Comments, or remove it |
 | A rack is in another location than the device | Use the location of the rack, or leave the rack blank |
@@ -91,6 +92,7 @@ types with a similar but not identical name, because they are usually other mode
 | Two rows describe the same object | Import only the first row, or allow duplicates where NetBox supports them |
 | A rack unit is occupied | Edit the row. The nearest available unit is suggested |
 | An IP address is assigned to another object | Import the row without the address, or edit it. Assigned addresses are never moved |
+| Devices of the same type have different lifecycle dates | Use one of the dates, or leave the field blank |
 | A date format is ambiguous | Select day/month/year or month/day/year |
 | A description is longer than 200 characters | Move it to Comments or shorten it |
 
@@ -103,12 +105,17 @@ rows can also be filtered:
 
 - **Search** finds a row number, or text in any value of a row. Fields without
   their own column are included.
-- The other fields list the values in the file, for example sites, roles and
-  statuses. **Blank** finds rows without a value.
+- The next fields list the values of the most common columns, for example sites
+  and statuses. **Blank** finds rows without a value.
+- **Other column** lists the values of all other columns in the file, also those
+  that are not imported. Columns with many different values, such as names, are not
+  in the list. Use the search for them.
 - The tabs show how many of the filtered rows are new or have problems.
 
 The filter only changes what is shown. **Import** always includes all rows that
-are ready.
+are ready. To leave out all rows that the filter finds, select **Skip Rows** above
+the list. The button shows the number of rows, including those on other pages of the
+list. This can be undone under **Problems**.
 
 Select the pencil at the end of a row to edit its values. Select **Skip Row** next
 to it to leave the row out of the import, and **Include Row** to import it after
@@ -124,6 +131,22 @@ existing objects that already have one.
 Files exported from NetBox have an **ID** column. If the IDs and names in the
 file match NetBox, the ID identifies the object. Other columns named ID are not
 used, unless you match them yourself.
+
+### Street addresses instead of names
+
+If a value in the Site or Location column is a street address, it is compared with
+the **Physical address** of the sites in NetBox. Locations do not have an address in
+NetBox, so an address always leads to a site. If it was in the Location column, the
+location is left blank.
+
+- Capitals, punctuation and line breaks do not matter. The postal code, city or
+  country can be missing.
+- An address that differs in spelling or in the entrance, such as "12 B" instead of
+  "12", is not in the list of suggested corrections. It is always confirmed
+  separately. Another house number is not suggested.
+- If several sites have the same address, select the correct one.
+- If the row already has a site and the address belongs to another one, nothing is
+  suggested, and the problem names the other site.
 
 ### New device types
 
@@ -150,6 +173,27 @@ If the file has no device type for some rows, you can also add one for all of th
 
 You can also import device types from a YAML or JSON file, including their
 interfaces and other components. Components are created for new device types only.
+
+### Hardware lifecycle dates
+
+These are available when the
+[NetBox Lifecycle](https://github.com/DanSheps/netbox-lifecycle) plugin is
+installed and you have permission to add or change hardware lifecycles. There are
+two ways to import them:
+
+- **A list of models.** Select the object type **Hardware Lifecycles**. Each row has
+  one device type or module type and its dates. A manufacturer column is needed
+  only when several manufacturers have the same model. Existing lifecycles are
+  updated.
+- **Columns in a list of devices.** On Match Columns, the fields are listed under
+  **Hardware Lifecycle Of The Device Type**. Columns with names such as "End of
+  Support" are matched automatically. "EOL" and "EOS" have more than one meaning,
+  so they are marked **Needs Review**.
+
+The dates belong to the device type, so they apply to all of its devices, including
+devices that are not in the file. If the file has different dates for the same
+device type, Check Rows lists them. Select the correct date, or leave the field
+blank to keep the date in NetBox.
 
 ### IP addresses without a mask
 

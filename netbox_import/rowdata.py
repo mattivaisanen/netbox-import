@@ -188,6 +188,8 @@ class RowBuilder:
             # A fix for the manufacturer may have changed the scope since the device type was looked at.
             record.update(self.fixes.for_value(name, text, data.scopes[name])
                           or self.fixes.for_value(name, text, scope_of(name, data.original)) or {name: text})
+        # An address in the column of a location can become the site, which leaves the location blank.
+        data.record = {name: text for name, text in record.items() if text}
 
     def _finish(self, data):
         record = data.record

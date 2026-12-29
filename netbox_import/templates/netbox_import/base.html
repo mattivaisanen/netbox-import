@@ -1,8 +1,8 @@
 {% extends 'generic/_base.html' %}
-{% load static i18n %}
+{% load i18n netbox_import %}
 {% comment %}The layout of every step: title, one line about the file, and the steps as tabs.{% endcomment %}
 
-{% block head %}<link rel="stylesheet" href="{% static 'netbox_import/import.css' %}">{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% import_static 'import.css' %}">{% endblock %}
 
 {% block subtitle %}
   <div class="text-secondary mt-1">{% block intro %}{{ subtitle }}. {% trans "Nothing is saved to NetBox yet." %}{% endblock %}</div>
@@ -24,4 +24,4 @@
   </ul>
 {% endblock %}
 
-{% block javascript %}<script src="{% static 'netbox_import/import.js' %}"></script>{% endblock %}
+{% block javascript %}<script src="{% import_static 'import.js' %}"></script>{% endblock %}

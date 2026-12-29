@@ -8,7 +8,7 @@ from django.views.generic import View
 from dcim.choices import InterfaceTypeChoices
 from ipam.models import VRF
 
-from .. import columns, fixes, inputs
+from .. import columns, fixes, inputs, lifecycle
 from ..import_types import get_type
 from ..models import SavedMatch
 from .shared import StepMixin, check, steps, subtitle
@@ -29,7 +29,7 @@ class ColumnsView(StepMixin, View):
         import_ = self.get_import(request, pk)
         if response := self.ready(import_):
             return response
-        import_type = get_type(import_.model._meta.label_lower)
+        import_type = get_type(import_.model._meta.label_lower, request.user)
         samples = list(import_.rows.values_list('values', flat=True))
         options = import_.options
         saved = None
@@ -57,8 +57,10 @@ class ColumnsView(StepMixin, View):
             'import': import_, 'subtitle': subtitle(import_), 'steps': steps(import_, 2), 'type': import_type,
             'rows': rows, 'doubts': sum(bool(row.get('note')) for row in rows),
             'options': options, 'saved': saved, 'error': error, 'constants': constants,
-            'fields': sorted(import_type.fields.values(), key=lambda info: not info.required),
-            'value_fields': [info for info in import_type.fields.values() if info.is_value],
+            'field_groups': grouped(sorted(import_type.fields.values(), key=lambda info: not info.required)),
+            'value_groups': grouped(info for info in import_type.fields.values() if info.is_value),
+            'name_fields': [info for info in import_type.fields.values() if info.is_value and not info.group],
+            'lifecycle_fields': ' '.join(lifecycle.names_in(import_type.fields)),
             'match_rules': import_type.match_rules,
             'has_comments': 'comments' in import_type.fields,
             'has_name': 'name' in import_type.fields and not import_type.fields['name'].required,
@@ -71,7 +73,7 @@ class ColumnsView(StepMixin, View):
         import_ = self.get_import(request, pk)
         if response := self.ready(import_):
             return response
-        import_type = get_type(import_.model._meta.label_lower)
+        import_type = get_type(import_.model._meta.label_lower, request.user)
         matched = [request.POST.get(f'column-{index}', '') for index in range(len(import_.headers))]
         matched = [name if name in import_type.fields else '' for name in matched]
         options = read_options(request.POST, import_type, import_, matched)
@@ -112,6 +114,14 @@ class ColumnsView(StepMixin, View):
         saved.last_used = timezone.now()
         saved.save()
         options['saved_match'] = saved.pk
+
+
+def grouped(fields):
+    """[(heading, fields)] for a list of fields. Those without a heading come first."""
+    groups = {'': []}
+    for info in fields:
+        groups.setdefault(str(info.group), []).append(info)
+    return list(groups.items())
 
 
 def matches_of(import_, names):
@@ -181,7 +191,7 @@ class ConstantView(StepMixin, View):
 
     def get(self, request, pk):
         import_ = self.get_import(request, pk)
-        import_type = get_type(import_.model._meta.label_lower) if import_.object_type_id else None
+        import_type = get_type(import_.model._meta.label_lower, request.user) if import_.object_type_id else None
         info = import_type.fields.get(request.GET.get('constant_field', '')) if import_type else None
         if info is None or not info.is_value:
             return HttpResponse('')

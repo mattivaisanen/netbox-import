@@ -18,6 +18,7 @@ from ..library import get_library, maker_name
 from ..masks import SINGLE_HOST, Masks
 from ..rowdata import RowBuilder
 from ..settings import get_number
+from .rows import open_problems, read_filter
 from .shared import StepMixin, check, steps, subtitle, whole_number
 
 
@@ -317,6 +318,18 @@ class FixView(StepMixin, View):
         group, _info = self._group(request, import_)
         self._fix(import_, group, 'rack_location', _('Devices in a rack use the location of the rack'))
 
+    def fix_lifecycle(self, request, import_):
+        """Use one of the values that the file has for the lifecycle of a device type."""
+        group, info = self._group(request, import_)
+        found = group['details'].get('values', [])
+        index = whole_number(self.argument, 0, len(found) - 1)
+        if group['kind'] != 'lifecycle' or index is None or info is None:
+            raise Http404
+        value = found[index][0]
+        text = _('{field} of device type {name} is set to {value}').format(
+            field=info.label, name=' '.join(filter(None, group['scope'])), value=value[:60])
+        self._fix(import_, group, 'lifecycle', text, field=group['field'], type=group['scope'], value=value)
+
     def fix_select(self, request, import_):
         group, info = self._group(request, import_)
         value = request.POST.get('value', '').strip()
@@ -419,6 +432,26 @@ class FixView(StepMixin, View):
         self._fix(import_, group, 'skip', _skipped_text(numbers), numbers=numbers)
         import_.fixes[-1]['rows'] = numbers
 
+    def fix_skiprows(self, request, import_):
+        """Skip all rows that the filter on the page finds. The address has the filter, the button the count."""
+        import_type = get_type(import_.model._meta.label_lower)
+        found = open_problems(import_)
+        problem, _field, row_filter = read_filter(
+            request, import_, import_type, found, bulk.split(found, import_type, request.user))
+        if not problem and not row_filter.is_active:
+            raise Http404
+        numbers = row_filter.to_skip(request.GET.get('state', ''), fixes.Fixes(import_.fixes).skipped)
+        if not numbers or str(len(numbers)) != self.argument:
+            # For example, the same import was changed in another tab.
+            messages.error(request, _('The rows have changed. No rows were skipped. Check the filter and try again.'))
+            return redirect('plugins:netbox_import:import_check', pk=import_.pk)
+        text = ngettext('{count} row is skipped ({filter})', '{count} rows are skipped ({filter})', len(numbers))
+        found_by = ', '.join(filter(None, [problem, row_filter.describe()]))
+        import_.fixes = [*import_.fixes, fixes.make(
+            'skip', text=text.format(count=len(numbers), filter=found_by), rows=numbers)]
+        # Shown at once, also when a large file is checked again later.
+        import_.rows.filter(number__in=numbers).update(state=RowStateChoices.SKIPPED)
+
     def fix_first(self, request, import_):
         """Of rows about the same thing, use only the first."""
         group, _info = self._group(request, import_)
@@ -463,7 +496,11 @@ class FixView(StepMixin, View):
 
     def fix_undo(self, request, import_):
         name = request.POST.get('id')
-        import_.fixes = [fix for fix in import_.fixes if name not in (fix['id'], fix.get('bundle'))]
+        undone = [fix for fix in import_.fixes if name in (fix['id'], fix.get('bundle'))]
+        import_.fixes = [fix for fix in import_.fixes if fix not in undone]
+        included = fixes.Fixes(undone).skipped - fixes.Fixes(import_.fixes).skipped
+        import_.rows.filter(number__in=included, skip=False, state=RowStateChoices.SKIPPED).update(
+            state=RowStateChoices.UNCHECKED)
 
     def fix_check(self, request, import_):
         return check(import_, request)
@@ -495,7 +532,7 @@ class RowView(StepMixin, View):
 
     def current(self, request, import_, row):
         """{field: text} as the row has it now, with all fixes."""
-        import_type = get_type(import_.model._meta.label_lower)
+        import_type = get_type(import_.model._meta.label_lower, request.user)
         found = fixes.Fixes(import_.fixes)
         data = RowBuilder(import_, import_type, found, Masks(request.user, fixed=found.masks)).build(row)
         current = {}

@@ -12,14 +12,17 @@ from django.utils.text import capfirst
 from django.utils.translation import gettext as _
 from django.utils.translation import ngettext
 
-from dcim.models import DeviceType
+from dcim.models import DeviceType, Location, Site
 
 from . import values, words
 from .additions import can_add
 from .library import get_library, same_maker
+from .places import Places
 
 #: Most existing names compared for a suggestion.
 MAX_CANDIDATES = 20000
+#: Different values listed for one device type. More usually means that the column is about single devices.
+MAX_VALUES = 4
 
 
 class Groups:
@@ -27,6 +30,7 @@ class Groups:
         self.type = import_type
         self.user = user
         self.found = {}
+        self.places = Places(user)
 
     @staticmethod
     def key(problem):
@@ -47,6 +51,11 @@ class Groups:
                 maker = (problem.details.get('record') or {}).get('manufacturer', '')
                 if entry := get_library().match(problem.details.get('current') or problem.value, maker):
                     group['details']['library'] = {'slug': entry.slug, 'name': str(entry)}
+            if problem.kind == 'missing' and problem.field == 'location' and not group['suggestions']:
+                # The row has a site already. Say so when the address belongs to another one.
+                sites, is_same = self.places.find(problem.details.get('current') or problem.value)
+                if is_same:
+                    group['details']['address_of'] = sorted(sites)
         group['rows'] += 1
         if problem.kind == 'remark':
             texts = group['details'].setdefault('texts', [])
@@ -127,6 +136,12 @@ class Groups:
             suggestions = [{'label': model, 'to': {'manufacturer': found[model], 'device_type': model}}
                            for model in list(wanted)[:values.MAX_SUGGESTIONS]]
             return self._same_type_first(queryset, problem, suggestions)
+        by_address = []
+        if info.model in (Site, Location) and info.name in ('site', 'location'):
+            site = (problem.details.get('record') or {}).get('site', '')
+            by_address = self.places.suggest(info, problem.details.get('current') or problem.value, site)
+            if by_address and by_address[0]['is_same_address']:
+                return by_address
         for other, text in (problem.details.get('record') or {}).items():
             # Only racks of the same site, only locations of the same site.
             if text and other in ('site', 'device', 'virtual_machine') and \
@@ -137,12 +152,23 @@ class Groups:
         names = {}
         for text, lookup in queryset.values_list(label, info.lookup)[:MAX_CANDIDATES]:
             names.setdefault(str(text), str(lookup))
-        return [{'label': text, 'to': {info.name: names[text]}} for text in values.alike(problem.value, names)]
+        by_name = [{'label': text, 'to': {info.name: names[text]}} for text in values.alike(problem.value, names)]
+        return by_name or by_address
 
 
 def is_same_type(group):
     """True when the first suggestion is the device type that the file means, not only one with a similar name."""
     return bool(group['suggestions']) and group['suggestions'][0].get('is_same', False)
+
+
+def _similar_address(suggestions):
+    """What NetBox knows about an address in the file."""
+    if not suggestions[0]['is_same_address']:
+        return _('Similar physical address in NetBox: {addresses}.').format(
+            addresses='; '.join(f'{item["address"]} ({item["label"]})' for item in suggestions))
+    if len(suggestions) > 1:
+        return _('Several sites in NetBox have this physical address.')
+    return _('This is the physical address of a site in NetBox.')
 
 
 def describe(group, import_type, user):
@@ -172,7 +198,11 @@ def describe(group, import_type, user):
             shown['title'] = _('{type} "{value}" does not exist in {scope}').format(
                 type=capfirst(str(name)), value=details.get('current') or value, scope=within)
         if suggestion:
-            shown['text'] = rows + ' ' + _('Similar name in NetBox: {name}.').format(name=suggestion)
+            shown['text'] = rows + ' ' + (_similar_address(group['suggestions']) if 'address' in group['suggestions'][0]
+                                          else _('Similar name in NetBox: {name}.').format(name=suggestion))
+        elif details.get('address_of'):
+            shown['text'] = rows + ' ' + _('This is the physical address of another site: {sites}.').format(
+                sites=', '.join(details['address_of'][:values.MAX_SUGGESTIONS]))
         shown['can_add'] = info.kind == 'object' and can_add(user, info.model)
         if info.kind == 'object' and not shown['can_add']:
             shown['text'] += ' ' + _('You do not have permission to add it.')
@@ -246,6 +276,17 @@ def describe(group, import_type, user):
         shown['title'] = _('The description is too long')
         shown['text'] = rows + ' ' + _('NetBox accepts up to 200 characters.')
         shown.update(is_long=True, can_edit=count == 1, can_skip=False, has_comments='comments' in import_type.fields)
+    elif kind == 'lifecycle':
+        shown['title'] = _('{field} has different values for device type {name}').format(
+            field=label, name=' '.join(filter(None, group['scope'])))
+        listed = [ngettext('{value} ({count} row)', '{value} ({count} rows)', number).format(
+            value=text[:60], count=number) for text, number in details['values']]
+        shown['text'] = _(
+            'All devices of a type share the same hardware lifecycle. Values in the file: {values}.').format(
+            values=', '.join(listed[:MAX_VALUES]) + (' …' if len(listed) > MAX_VALUES else ''))
+        shown.update(lifecycle_values=[text for text, _number in details['values'][:MAX_VALUES]], can_blank=True,
+                     can_skip=False)
     elif label and kind != 'permission':
         shown['title'] = f'{label}: {group["message"]}'
+        shown['can_blank'] = kind == 'value' and info.kind == 'date' and not info.required
     return shown

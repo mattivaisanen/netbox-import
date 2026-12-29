@@ -94,34 +94,45 @@
     </ul>
   </div>
   {% if filters or search or page.paginator.count > 1 %}
-    <form method="get" action="#nbi-rows" class="card-body border-bottom" role="search" aria-label="{% trans "Filter rows" %}">
+    <form method="get" action="#nbi-rows" class="card-body border-bottom py-2" role="search" aria-label="{% trans "Filter rows" %}">
       {% if state %}<input type="hidden" name="state" value="{{ state }}">{% endif %}
       {% if shown_problem %}<input type="hidden" name="problem" value="{{ request.GET.problem }}">{% endif %}
       {% if request.GET.all %}<input type="hidden" name="all" value="1">{% endif %}
-      <div class="nbi-filter">
-        <div class="nbi-filter-search">
-          <label class="form-label" for="filter-search">{% trans "Search" %}</label>
-          <input id="filter-search" type="search" name="q" class="form-control" value="{{ search }}" placeholder="{% trans "Row number or any value" %}">
+      <div class="row g-2 align-items-end nbi-filter">
+        <div class="col-12 col-md-6 col-xl-2">
+          <label class="form-label small mb-1" for="filter-search">{% trans "Search" %}</label>
+          <input id="filter-search" type="search" name="q" class="form-control" value="{{ search }}" placeholder="{% trans "Row or value" %}">
         </div>
         {% for item in filters %}
-          <div>
-            <label class="form-label" for="{{ item.id }}">{{ item.label }}</label>
+          <div class="{% if item.is_wide %}col-12 col-md-6 col-xl-3{% else %}col-6 col-md-3 col-xl{% endif %}">
+            <label class="form-label small mb-1" for="{{ item.id }}">{{ item.label }}</label>
             <select id="{{ item.id }}" name="{{ item.name }}" class="form-select">
               {% for value, label in item.options %}<option value="{{ value }}"{% if value == item.value %} selected{% endif %}>{{ label|truncatechars:60 }}</option>{% endfor %}
             </select>
           </div>
         {% endfor %}
-        <div class="btn-list flex-nowrap">
+        <div class="col-auto btn-list flex-nowrap">
           <button type="submit" class="btn btn-primary nbi-beside">{% trans "Filter" %}</button>
           <a class="btn btn-outline-secondary nbi-beside d-inline-flex align-items-center" href="?state={{ state|urlencode }}{% if shown_problem %}&amp;problem={{ request.GET.problem|urlencode }}{% endif %}#nbi-rows">{% trans "Clear" %}</a>
         </div>
       </div>
     </form>
   {% endif %}
-  {% if shown_problem %}
-    <div class="card-body border-bottom d-flex flex-wrap justify-content-between align-items-center gap-2">
-      <div>{% trans "Rows with this problem:" %} <strong>{{ shown_problem }}</strong></div>
-      <a class="btn btn-sm btn-ghost-primary" href="?state=#nbi-rows">{% trans "Show All Rows" %}</a>
+  {% if shown_problem or is_filtered and page.paginator.count %}
+    <div class="card-body border-bottom py-2 d-flex flex-wrap justify-content-between align-items-center gap-2">
+      <div class="text-break">
+        {% if shown_problem %}<div>{% trans "Rows with this problem:" %} <strong>{{ shown_problem }}</strong></div>{% endif %}
+        {% if is_filtered %}<div>{% blocktrans count counter=page.paginator.count %}{{ counter }} row matches the filter:{% plural %}{{ counter }} rows match the filter:{% endblocktrans %} <strong>{{ filter_text }}</strong></div>{% endif %}
+      </div>
+      <div class="btn-list">
+        <a class="btn btn-sm btn-ghost-primary" href="?state=#nbi-rows">{% trans "Show All Rows" %}</a>
+        {% if skip_count %}
+          <form method="post" action="{% url 'plugins:netbox_import:import_fix' pk=import.pk %}?{{ request.GET.urlencode }}" data-nbi-once>
+            {% csrf_token %}
+            <button type="submit" name="action" value="skiprows:{{ skip_count }}" class="btn btn-sm btn-outline-primary">{% blocktrans count counter=skip_count %}Skip {{ counter }} Row{% plural %}Skip {{ counter }} Rows{% endblocktrans %}</button>
+          </form>
+        {% endif %}
+      </div>
     </div>
   {% endif %}
   <div class="table-responsive">

@@ -18,7 +18,8 @@ from django.utils import translation
 from django.utils.translation import gettext as _
 
 from . import words
-from .import_types import MAIN_TYPES, get_type
+from .import_types import LIFECYCLE, LIFECYCLE_DATES, LIFECYCLE_PREFIX, MAIN_TYPES, get_type
+from .places import Places, looks_like_address
 from .values import is_address, is_mac
 
 MATCHED = 'matched'
@@ -104,7 +105,7 @@ def _names(import_type):
             for text in (own, import_type.singular, *words.FIELDS.get(import_type.model._meta.model_name, ())):
                 add(str(text), 'name')
     for name in import_type.fields:
-        for text in words.FIELDS.get(name, ()):
+        for text in words.FIELDS.get(name.removeprefix(LIFECYCLE_PREFIX), ()):
             add(text, name)
     names.pop('', None)
     return names
@@ -138,7 +139,11 @@ def known_part(field, samples, user):
         if hasattr(queryset, 'restrict'):
             queryset = queryset.restrict(user, 'view')
         known = {words.simplify(value) for value in queryset.values_list(field.lookup, flat=True)[:20000]}
-        return sum(words.simplify(value) in known for value in samples) / len(samples)
+        unknown = [value for value in samples if words.simplify(value) not in known]
+        if field.name == 'site' and any(map(looks_like_address, unknown)):
+            places = Places(user)
+            unknown = [value for value in unknown if not places.find(value)[1]]
+        return 1 - len(unknown) / len(samples)
     return 0
 
 
@@ -169,6 +174,7 @@ def suggest(import_type, headers, rows, user, saved=None):
             names.setdefault(name, fields)
 
     samples = _samples(headers, rows)
+    unclear = {words.simplify(word) for word in words.UNCLEAR}
     used = {'id'}
 
     def take(index, name, state):
@@ -184,7 +190,7 @@ def suggest(import_type, headers, rows, user, saved=None):
     for index, name in enumerate(simple):
         fields = names.get(name, ())
         if len(fields) == 1 and fields[0] not in used and not result[index]['field']:
-            take(index, fields[0], MATCHED)
+            take(index, fields[0], UNSURE if name in unclear else MATCHED)
     for index, name in enumerate(simple):
         fields = [field for field in names.get(name, ()) if field not in used]
         if result[index]['field'] or not fields:
@@ -373,6 +379,12 @@ def guess_type(headers, allowed):
         score = len(fields) - len(missing) - sum(name not in names for name in simple)
         if score > best_score:
             best, best_score = label, score
+    if LIFECYCLE in allowed and 'dcim.device' in allowed:
+        # Models with their dates, and no names of devices.
+        names = _names(get_type('dcim.device'))
+        fields = {field.removeprefix(LIFECYCLE_PREFIX) for name in simple for field in names.get(name, ())}
+        if fields & set(LIFECYCLE_DATES) and 'device_type' in fields and not fields & {'name', 'serial', 'asset_tag'}:
+            return LIFECYCLE
     if best == 'virtualization.virtualmachine' and 'dcim.device' in allowed:
         vm_names = {words.simplify(word) for word in words.FIELDS['virtual_machine']}
         names = _names(get_type(best))

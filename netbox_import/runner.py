@@ -30,11 +30,11 @@ from netbox.context import events_queue
 from utilities.exceptions import AbortRequest
 from utilities.forms.utils import restrict_form_fields
 
-from . import additions, approvals, fixes, hooks, masks, values, words  # noqa: F401 (hooks works by itself)
+from . import additions, approvals, fixes, hooks, lifecycle, masks, values, words  # noqa: F401 (hooks works by itself)
 from .access import error_text, may, require
 from .choices import ImportStatusChoices, RowStateChoices
 from .groups import Groups
-from .import_types import SCOPES, get_type
+from .import_types import LIFECYCLE, SCOPES, get_type
 from .known import Known
 from .management_ip import AddressTaken, ManagementWriter, taken_text
 from .models import Import, ImportRow, SavedMatch
@@ -114,6 +114,7 @@ class Runner:
         self.batch_id = str(uuid.uuid4())
         self.management = ManagementWriter(
             self.user, self.options, self.masks.vrf(self.options.get('mgmt_vrf')), self.known, self.batch_id)
+        self.lifecycle = lifecycle.LifecycleWriter(self.user, self.type, self.fixes, self.management.change)
         self.rule = self.type.match_rule(self.options.get('match_by'))
         self.notes = Counter()
         self.mask_prefixes = Counter()
@@ -159,6 +160,7 @@ class Runner:
             self._use_rack_locations(active)
         self._find_duplicates(active)
         additions.create(self.import_.fixes, self.request, built=active if self.save else None)
+        self._prepare_lifecycle(active)
         todo = built if self.save else self._not_checked_yet(built)
         for count, data in enumerate(todo, start=1):
             if time.monotonic() > self._look_again:
@@ -171,6 +173,27 @@ class Runner:
         # Remarks are about the whole file, also about rows that did not have to be checked again.
         for data in built:
             self._count(data)
+
+    def _prepare_lifecycle(self, built):
+        """Read the lifecycle dates of the device types, and find device types with different ones."""
+        built = [data for data in built if lifecycle.names_in(data.record)]
+        if not built:
+            return
+        self._look_up([data for data in built if not data.record.get('device_type')])
+        self.notes['lifecycle'] = self.lifecycle.prepare([(self._device_type_of(data), data) for data in built])
+
+    def _device_type_of(self, data):
+        """(manufacturer, model) of the device in a row, or None."""
+        record = self._form_record(data)
+        self._canonical(record)
+        if record.get('device_type'):
+            return record.get('manufacturer', ''), record['device_type']
+        self._form = None
+        try:
+            device = self._existing(data, record)
+        except RowFailed:
+            return None  # reported when the row is saved
+        return (device.device_type.manufacturer.name, device.device_type.model) if device else None
 
     def _look_up(self, built):
         """Ask for many rows at once which of their names and addresses NetBox has already. Returns those."""
@@ -281,11 +304,16 @@ class Runner:
 
     # One row
 
+    @staticmethod
+    def _form_record(data):
+        """The values for NetBox's import form."""
+        others = {'id', 'mgmt_ip', 'mgmt_mac', 'mgmt_interface', 'mac_address', *data.parts,
+                  *lifecycle.names_in(data.record)}
+        return {name: text for name, text in data.record.items() if name not in others}
+
     def _write(self, data):
         """Save one row. Returns its state, or raises RowFailed."""
-        record = dict(data.record)
-        for name in ('id', 'mgmt_ip', 'mgmt_mac', 'mgmt_interface', 'mac_address', *data.parts):
-            record.pop(name, None)
+        record = self._form_record(data)
         self._canonical(record)
         self._form = None
         instance = self._existing(data, record)
@@ -324,7 +352,9 @@ class Runner:
                 if data.addresses or data.record.get('mgmt_mac'):
                     # A device with a waiting change cannot be changed further. See approvals.follow().
                     data.notes['mgmt_ip'] = approvals.LATER
+                old = self._write_lifecycle(data, instance)
                 self._preview(data, instance)
+                self._preview_lifecycle(data, old, is_new)
                 return STATES.WAITING if self.save else STATES.CHANGE
             raise RowFailed(self._problems(data, form, record))
         for name in ADDED_TO:
@@ -346,20 +376,38 @@ class Runner:
             # Loaded again: NetBox takes a second save of a new component for a move to another device.
             self.management.mac(self.type.model.objects.get(pk=obj.pk), mac)
 
+        old = self._write_lifecycle(data, obj)
+
         data.row.object_id = obj.pk
         self._preview(data, obj, before)
+        self._preview_lifecycle(data, old, is_new)
         if approvals.is_waiting(self.batch_id, last_request):
             return STATES.WAITING if self.save else (STATES.NEW if is_new else STATES.CHANGE)
         if self.save:
             return STATES.IMPORTED
         if is_new:
             return STATES.NEW
-        return STATES.CHANGE if self.known.logged > logged else STATES.SAME
+        return STATES.CHANGE if old or self.known.logged > logged else STATES.SAME
+
+    def _write_lifecycle(self, data, obj):
+        """Save the lifecycle dates of the device's type. Returns {field: value before this import} of changed ones."""
+        if not lifecycle.names_in(data.record):
+            return {}
+        return self.lifecycle.write(obj.device_type, data.record, obj._changelog_message)
+
+    @staticmethod
+    def _preview_lifecycle(data, old, is_new):
+        for name, text in old.items():
+            if text or not is_new:
+                data.row.preview[name]['old'] = text[:200]
 
     def _make_form(self, record, instance=None):
         form = self.view.model_form(data=record, instance=instance)
         restrict_form_fields(form, self.user)
+        if self.type.label == LIFECYCLE:
+            lifecycle.narrow(form, record)
         self.known.remember_choices(form)
+        _report_value_errors(form)
         return form
 
     def _new_form(self, record):
@@ -383,10 +431,13 @@ class Runner:
                 record[name] = self._known_as(info, text)
         if 'device_type' in record and 'manufacturer' in self.type.fields and not record.get('manufacturer'):
             # The model alone is enough when only one manufacturer has it.
-            names = set(DeviceType.objects.restrict(self.user, 'view').filter(
-                model=record['device_type']).values_list('manufacturer__name', flat=True))
-            if len(names) == 1:
-                record['manufacturer'] = names.pop()
+            key = ('manufacturer', record['device_type'])
+            if key not in self._known:
+                names = set(DeviceType.objects.restrict(self.user, 'view').filter(
+                    model=record['device_type']).values_list('manufacturer__name', flat=True))
+                self._known[key] = names.pop() if len(names) == 1 else ''
+            if self._known[key]:
+                record['manufacturer'] = self._known[key]
 
     def _known_as(self, info, text):
         key = (info.name, text)
@@ -443,7 +494,8 @@ class Runner:
         if not found:
             return None
         if len(found) > 1:
-            raise RowFailed([Problem('several', self.rule.required[0], record.get(self.rule.required[0], ''))])
+            name = self.rule.required_in(record)[0]
+            raise RowFailed([Problem('several', name, record.get(name, ''))])
         return found[0]
 
     def _search(self, rule, data, record):
@@ -451,11 +503,11 @@ class Runner:
         if 'name' in rule.required and record.get('name'):
             if record['name'] not in self.names:
                 return []
-        query = {}
-        for name in (*rule.required, *rule.exact, *rule.narrow):
+        query, required = {}, rule.required_in(record)
+        for name in (*required, *rule.exact, *rule.narrow):
             text = record.get(name)
             if not text:
-                if name in rule.required:
+                if name in required:
                     return None
                 if name in rule.exact:
                     query[f'{name}__isnull'] = True
@@ -515,6 +567,8 @@ class Runner:
             new = [text for text in data.comments if text not in (instance.comments or '')]
             text = '\n\n'.join(filter(None, [(instance.comments or '').rstrip(), *new]))
             record['comments'] = text if new else instance.comments
+        if self.type.label == LIFECYCLE:
+            lifecycle.keep_hardware(record, instance)
         if self.type.label == 'ipam.ipaddress' and not data.has_mask:
             # The mask was added here. The one in NetBox is better.
             record['address'] = str(instance.address)
@@ -546,8 +600,14 @@ class Runner:
             # A device type brings its manufacturer along.
             problems = [problem for problem in problems if problem.field != 'manufacturer']
             with_errors = with_errors - {'manufacturer'}
+        if 'location' in missing and not record.get('site') and self.groups.places.find(record['location'])[0]:
+            # The address in the location says which site it is, so that is the question to answer.
+            problems = [problem for problem in problems if problem.field != 'site']
+            with_errors = with_errors - {'site'}
         problems = [problem for problem in problems if problem.kind != 'missing'
                     or not with_errors.intersection(SCOPES.get(problem.field, ()))]
+        if self.type.label == LIFECYCLE and not problems and (text := lifecycle.hardware_error(record)):
+            problems.append(Problem('other', message=text))
         if not problems:
             for error in errors.get('__all__', ()):
                 problems.append(Problem('other', message=error_text(error)))
@@ -604,6 +664,8 @@ class Runner:
             return Problem('other', name, message=error_text(error))
         if error.code == 'required' and not value:
             return Problem('required', name)
+        if error.code == 'invalid' and info.kind == 'date':
+            return Problem('value', name, original, message=values.not_a_date(original))
         if name == 'face' and not value and record.get('position'):
             return Problem('required', name)  # NetBox requires it only together with a position
         if error.code == 'invalid_choice' and info.kind == 'choice':
@@ -673,15 +735,17 @@ class Runner:
     def _duplicate_keys(self, data):
         record = data.record
         rule = self.rule
-        if rule is not None and all(record.get(name) for name in rule.required):
-            names = (*rule.required, *rule.exact, *rule.narrow)
-            if self.type.fields[rule.required[0]].kind == 'address':
+        required = rule.required_in(record) if rule is not None else ()
+        if required and all(record.get(name) for name in required):
+            # Two manufacturers can have the same model, so what a field is looked up within counts too.
+            names = (*required, *rule.exact, *rule.narrow, *SCOPES.get(required[0], ()))
+            if self.type.fields[required[0]].kind == 'address':
                 values = [str(data.addresses[0][0].ip) if data.addresses else '']
                 values += [record.get(name, '') for name in names[1:]]
             else:
                 values = [words.simplify(record.get(name, '')) if name != 'name' else record['name'].casefold()
                           for name in names]
-            yield 'match', rule.required[0], '|'.join(values)
+            yield 'match', required[0], '|'.join(values)
         for name in ('serial', 'asset_tag'):
             if record.get(name) and name in self.type.fields and (rule is None or rule.key != name):
                 yield 'value', name, record[name]
@@ -700,6 +764,8 @@ class Runner:
             path = ATTRIBUTES.get((self.type.label, name), name)
             if name == 'mgmt_ip':
                 value = obj.primary_ip4 or obj.primary_ip6
+            elif self.type.label == LIFECYCLE and info.kind == 'object':
+                continue  # what the row was found by, so it does not change
             elif name in ('mgmt_mac', 'mgmt_interface', 'mac_address', *data.parts) or \
                     not hasattr(obj, path.split('.')[0]):
                 continue
@@ -783,6 +849,22 @@ class Runner:
                 fixes.remember(import_, saved)
         import_.status = status_of(import_)
         import_.save(update_fields=fields)
+
+
+def _report_value_errors(form):
+    """
+    Some plugins raise ValueError when a combination of values is wrong. That
+    would end the validation and hide what is wrong with single fields.
+    """
+    clean = form.clean
+
+    def reporting():
+        try:
+            return clean()
+        except ValueError as exc:
+            raise ValidationError(str(exc)) from exc
+
+    form.clean = reporting
 
 
 def is_damaged(text):
