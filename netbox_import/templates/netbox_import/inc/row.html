@@ -8,6 +8,10 @@
     {% if is_modal %}<button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{% trans "Close" %}"></button>{% endif %}
   </div>
   <div class="modal-body nbi-steady">
+    <details class="mb-3">
+      <summary class="text-primary">{% trans "All columns in the file" %}</summary>
+      <div class="nbi-row-file border rounded mt-2">{% include 'netbox_import/inc/file_columns.html' with items=file_columns %}</div>
+    </details>
     <div class="row g-3">
       {% for input in inputs %}
         <div class="col-12 {% if input.is_long %}{% else %}col-md-6{% endif %}">

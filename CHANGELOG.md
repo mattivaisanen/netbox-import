@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.0 (2026-12-29)
 
 New:
 
@@ -8,6 +8,14 @@ New:
   IP address, such as Vlan100, and has the type Virtual. Check Rows shows the name. A
   name in the file is always used first. To keep one name for all rows, select
   "Always use the default name" on Match Columns.
+
+## 0.5.0 (2026-12-29)
+
+New:
+
+- The arrow next to the row number on Check Rows shows all columns of the row as they
+  are in the file, including columns that are not imported. The row stays open when
+  the list is updated. **Edit Row** has the same list under **All columns in the file**.
 
 ## 0.4.1 (2026-12-29)
 

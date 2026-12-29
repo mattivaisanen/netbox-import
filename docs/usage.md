@@ -118,6 +118,12 @@ are ready. To leave out all rows that the filter finds, select **Skip Rows** abo
 the list. The button shows the number of rows, including those on other pages of the
 list. This can be undone under **Problems**.
 
+Select the arrow next to a row number to see all columns of the row as they are in the
+file, before any correction. Columns that are not imported are included, except
+passwords. This helps when a value is missing, for example the site, and another column
+shows where the device is. The same list is in **Edit Row**, under **All columns in the
+file**, with the columns that have no field of their own first.
+
 Select the pencil at the end of a row to edit its values. Select **Skip Row** next
 to it to leave the row out of the import, and **Include Row** to import it after
 all. The row stays in the list until you open another tab or page, so nothing moves

@@ -138,7 +138,7 @@
       </div>
     </div>
   {% endif %}
-  <div class="table-responsive">
+  <div class="table-responsive nbi-width">
     <table class="table table-hover object-list nbi-table">
       <thead><tr>
         <th scope="col">{% trans "Row" %}</th><th scope="col" class="nbi-result">{% trans "Result" %}</th>
@@ -148,7 +148,9 @@
       <tbody>
         {% for item in rows %}
           <tr data-nbi-row="{{ item.row.number }}"{% if item.is_skipped %} class="nbi-skipped"{% endif %}>
-            <td class="text-secondary">{{ item.row.number }}</td>
+            <td>
+              <button type="button" class="btn btn-sm btn-ghost-secondary nbi-open" data-nbi-details="details-{{ item.row.number }}" aria-expanded="false" aria-controls="details-{{ item.row.number }}" aria-label="{% blocktrans with number=item.row.number %}Row {{ number }}, all columns{% endblocktrans %}" title="{% trans "Show all columns" %}"><i class="mdi mdi-chevron-right" aria-hidden="true"></i>{{ item.row.number }}</button>
+            </td>
             <td><span class="badge text-bg-{{ item.row.get_state_color }}">{{ item.row.get_state_display }}</span></td>
             {% for cell in item.cells %}
               <td class="nbi-cell">
@@ -169,6 +171,9 @@
               {% endif %}
               {% if item.can_edit %}<a class="btn btn-sm btn-ghost-primary" aria-label="{% blocktrans with number=item.row.number %}Edit row {{ number }}{% endblocktrans %}" href="{% url 'plugins:netbox_import:import_row' pk=import.pk number=item.row.number %}" hx-get="{% url 'plugins:netbox_import:import_row' pk=import.pk number=item.row.number %}" hx-target="#htmx-modal-content" data-bs-toggle="modal" data-bs-target="#htmx-modal"><i class="mdi mdi-pencil" aria-hidden="true"></i></a>{% endif %}
             </td>
+          </tr>
+          <tr id="details-{{ item.row.number }}" class="nbi-details" hidden>
+            <td colspan="{{ columns|length|add:3 }}"><div class="nbi-unfold"><div>{% include 'netbox_import/inc/file_columns.html' with items=item.file_columns %}</div></div></td>
           </tr>
         {% empty %}
           <tr><td class="text-secondary" colspan="{{ columns|length|add:3 }}">{% if is_filtered or shown_problem %}{% trans "No rows match the filter." %} <a href="?state=#nbi-rows">{% trans "Show All Rows" %}</a>{% else %}{% trans "None" %}{% endif %}</td></tr>
