@@ -12,7 +12,7 @@ from django.urls import reverse
 
 from netbox.views.generic import BulkImportView
 
-from .import_types import get_type
+from .import_types import get_type, has_fixed_type
 from .settings import replaces_netbox_import
 
 #: Added to the address of NetBox's import page to open it all the same.
@@ -28,7 +28,8 @@ class ImportPageMiddleware:
 
     def process_view(self, request, view_func, view_args, view_kwargs):
         view = getattr(view_func, 'view_class', None)
-        if request.method != 'GET' or view is None or not issubclass(view, BulkImportView):
+        if request.method != 'GET' or view is None or not issubclass(view, BulkImportView) or \
+                not has_fixed_type(view):
             return None
         if ORIGINAL in request.GET or not replaces_netbox_import():
             return None

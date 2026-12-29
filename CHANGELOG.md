@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.1 (2026-12-29)
+
+Fixed:
+
+- New Import opens when another plugin has one import page for several types,
+  such as NetBox Custom Objects. Those types keep the import page of their own
+  plugin.
+
 ## 0.1.0 (2026-12-23)
 
 New:
