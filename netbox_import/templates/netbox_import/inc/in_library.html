@@ -1,6 +1,6 @@
 {% load i18n %}
 {% comment %}Missing device types that the library has. Each can be left out, or answered in another way below its line.{% endcomment %}
-<div class="list-group-item">
+<div data-nbi-key="library" class="list-group-item">
   <form method="post" action="{% url 'plugins:netbox_import:import_fix' pk=import.pk %}" id="nbi-library" data-nbi-once>{% csrf_token %}</form>
   <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
     <div class="nbi-grow">

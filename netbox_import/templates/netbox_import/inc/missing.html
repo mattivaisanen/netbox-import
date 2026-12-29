@@ -1,6 +1,6 @@
 {% load i18n %}
 {% comment %}Many missing objects of one type, such as the rooms of a building.{% endcomment %}
-<div class="list-group-item">
+<div data-nbi-key="missing-{{ item.field }}" class="list-group-item">
   <form method="post" action="{% url 'plugins:netbox_import:import_fix' pk=import.pk %}" class="d-flex flex-wrap justify-content-between align-items-center gap-2" data-nbi-once>
     {% csrf_token %}
     <div class="nbi-grow">

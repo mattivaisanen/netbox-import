@@ -517,6 +517,7 @@ class FixView(StepMixin, View):
         numbers = rows_of(import_, group['key'])
         self._fix(import_, group, 'skip', _skipped_text(numbers), numbers=numbers)
         import_.fixes[-1]['rows'] = numbers
+        _show_skipped(import_, numbers)
 
     def fix_skiprows(self, request, import_):
         """Skip all rows that the filter on the page finds. The address has the filter, the button the count."""
@@ -535,8 +536,7 @@ class FixView(StepMixin, View):
         found_by = ', '.join(filter(None, [problem, row_filter.describe()]))
         import_.fixes = [*import_.fixes, fixes.make(
             'skip', text=text.format(count=len(numbers), filter=found_by), rows=numbers)]
-        # Shown at once, also when a large file is checked again later.
-        import_.rows.filter(number__in=numbers).update(state=RowStateChoices.SKIPPED)
+        _show_skipped(import_, numbers)
 
     def fix_first(self, request, import_):
         """Of rows about the same thing, use only the first."""
@@ -545,6 +545,7 @@ class FixView(StepMixin, View):
         self._fix(import_, group, 'skip', _('Row {number} is imported. {others}').format(
             number=first, others=_skipped_text(others)))
         import_.fixes[-1]['rows'] = others
+        _show_skipped(import_, others)
 
     def fix_clear(self, request, import_):
         """Leave the field blank: in all rows, or in all but the first when they share a value."""
@@ -590,6 +591,11 @@ class FixView(StepMixin, View):
 
     def fix_check(self, request, import_):
         return check(import_, request)
+
+
+def _show_skipped(import_, numbers):
+    """Shown at once, also when a large file is checked again later."""
+    import_.rows.filter(number__in=numbers).update(state=RowStateChoices.SKIPPED)
 
 
 def _listed(numbers):

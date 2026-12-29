@@ -16,7 +16,7 @@ from ..masks import FROM_PREFIX, SINGLE_HOST
 from ..rowfilter import STATES, RowFilter
 from ..runner import ONLY_NEW
 from .run import progress_context
-from .shared import StepMixin, check, steps, subtitle
+from .shared import StepMixin, check, steps, subtitle, whole_number
 
 ROWS_PER_PAGE = 50
 #: Columns in the list of rows. More do not fit a normal screen.
@@ -39,9 +39,15 @@ class CheckView(StepMixin, View):
         if import_.checked_by_id != request.user.pk and not import_.error:
             # The last check showed what another person may see. Look again with this user's permissions.
             return check(import_, request)
-        return render(request, self.template_name, self.get_context(request, import_))
+        # The list as it was before a row was skipped. Links on the page must not repeat it.
+        params = request.GET.copy()
+        listed, columns = (params.pop(name, [''])[-1].split(',') for name in ('rows', 'columns'))
+        request.GET = params
+        numbers = [number for text in listed[:ROWS_PER_PAGE] if (number := whole_number(text, 1, 10 ** 9))]
+        return render(request, self.template_name, self.get_context(request, import_, numbers, columns))
 
-    def get_context(self, request, import_):
+    def get_context(self, request, import_, numbers=(), columns=()):
+        """With `numbers` and `columns`, the list keeps these rows and columns, whatever the filter finds now."""
         import_type = get_type(import_.model._meta.label_lower)
         counts = dict(import_.rows.values_list('state').annotate(count=Count('pk')).order_by())
         result = import_.check_result
@@ -62,14 +68,16 @@ class CheckView(StepMixin, View):
         state = request.GET.get('state', '')
         problem, field, row_filter = read_filter(request, import_, import_type, found, lists)
         page = Paginator(row_filter.rows(import_, state), ROWS_PER_PAGE).get_page(request.GET.get('page'))
-        names = {name for row in page for name in row.preview}
-        names |= {item['field'] for row in page for item in row.problems if item['field'] in import_type.fields}
+        rows = list(import_.rows.filter(number__in=numbers)) if numbers else list(page)
+        names = {name for row in rows for name in row.preview}
+        names |= {item['field'] for row in rows for item in row.problems if item['field'] in import_type.fields}
         names = import_type.column_order(names - {'comments', 'manufacturer', 'slug'})
         if field in names[MAX_SHOWN:]:
             # The rows of one problem are of little use without the column that the problem is about.
             names.remove(field)
             names.insert(MAX_SHOWN - 1, field)
-        names = with_changes(names, page, field)
+        names = with_changes(names, rows, field)
+        names = [name for name in columns if name in import_type.fields] or names
         skipped = Fixes(import_.fixes).skipped
         labels = [(_('All'), '', row_filter.count(), 'secondary')]
         for label, name, color in (
@@ -101,7 +109,7 @@ class CheckView(StepMixin, View):
             'skip_count': len(row_filter.to_skip(state, skipped)) if problem or row_filter.is_active else 0,
             'page_numbers': list(page.paginator.get_elided_page_range(page.number, on_each_side=2, on_ends=1)),
             'columns': [(name, import_type.fields[name].label) for name in names],
-            'rows': [shown_row(row, names, skipped) for row in page],
+            'rows': [shown_row(row, names, skipped) for row in rows],
             'new': new, 'change': change, 'ready': new + change,
             'left': counts.get(RowStateChoices.PROBLEM, 0) + counts.get(RowStateChoices.UNCHECKED, 0),
             'summary': describe_plan(import_type, new, change),

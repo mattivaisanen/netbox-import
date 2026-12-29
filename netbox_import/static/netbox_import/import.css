@@ -25,6 +25,11 @@
 /* A skipped row is gray, also its problems. Its buttons are not, because they still work. */
 .nbi-skipped > td { background-color: var(--tblr-bg-surface-secondary); }
 .nbi-skipped > .nbi-cell, .nbi-skipped > .nbi-cell * { color: var(--tblr-secondary) !important; }
+/* Skip Row and Include Row in one place. The columns must not move when one replaces the other. */
+.nbi-either { display: inline-grid; justify-items: center; }
+.nbi-either > span { grid-area: 1 / 1; }
+tr:not(.nbi-skipped) .nbi-either > :last-child, .nbi-skipped .nbi-either > :first-child { visibility: hidden; }
+.nbi-result { min-width: 7rem; } /* wide enough for every state */
 .nbi-table, .object-list { position: relative; } /* keeps labels for screen readers inside a table that scrolls */
 
 @media (max-width: 575.98px) {
