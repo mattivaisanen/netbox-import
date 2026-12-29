@@ -1,6 +1,6 @@
 {% load i18n %}
 {% comment %}All suggestions in one list. Each can be left out, or answered in another way below its line.{% endcomment %}
-<div class="list-group-item">
+<div data-nbi-key="suggested" class="list-group-item">
   <form method="post" action="{% url 'plugins:netbox_import:import_fix' pk=import.pk %}" id="nbi-suggestions" data-nbi-once>{% csrf_token %}</form>
   <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
     <div class="nbi-grow">

@@ -106,8 +106,8 @@
   document.addEventListener('submit', event => {
     const button = event.submitter;
     if (!button || !event.target.matches('[data-nbi-once]')) return;
+    if (button.closest('tr')) return; // the row itself shows it, and the button must not flicker
     setTimeout(() => { button.disabled = true; });
-    if (button.closest('tr')) return; // the row itself shows it, and a wider button would move the columns
     setTimeout(() => {
       const spinner = document.createElement('span');
       spinner.className = 'spinner-border spinner-border-sm me-2';
@@ -116,28 +116,34 @@
       button.setAttribute('aria-busy', 'true');
     }, 300);
   });
-  // Skip Row, Include Row, Save Row and Skip Rows update the page in place, so nothing moves and nothing flashes.
-  // [data-nbi-refresh] loads the content of the page again through htmx, which also prepares the new buttons and fields.
+  // Skip Row, Include Row, Save Row and Skip Rows update the page in place: only what is different changes.
+  // [data-nbi-refresh] loads the new content into the hidden #nbi-next. There htmx and NetBox prepare its buttons and
+  // fields, before anything of it is visible.
   const refresh = document.querySelector('[data-nbi-refresh]');
   if (refresh) {
-    const content = () => document.getElementById('nbi-check');
-    const rows = () => [...content().querySelectorAll('tr[data-nbi-row]')];
-    const scrolled = () => [...content().querySelectorAll('.nbi-steps, .table-responsive')];
+    const content = document.getElementById('nbi-check');
+    const next = document.getElementById('nbi-next');
     let waiting = 0;
     let last = Promise.resolve();
     let current = '';
-    let before = null;
+    let keepColumns = true;
 
     document.addEventListener('submit', event => {
       const form = event.target;
-      if (!form.matches('[data-nbi-stay]') || !event.submitter || event.submitter.matches('[data-nbi-leave]')) return;
+      const button = event.submitter;
+      if (!form.matches('[data-nbi-stay]') || !button || button.matches('[data-nbi-leave]')) return;
       event.preventDefault();
       const url = form.getAttribute('action'); // form.action is the button of that name
-      const body = new FormData(form, event.submitter);
+      const body = new FormData(form, button);
       current = form.dataset.nbiStay;
+      keepColumns = button.value !== 'save'; // an edited value can need a column of its own
       // The answer shows at once. The server confirms it a moment later.
       const row = form.closest('tr');
-      if (row) row.classList.toggle('nbi-skipped', event.submitter.value === 'skip');
+      if (row) {
+        const skips = button.value === 'skip';
+        row.classList.toggle('nbi-skipped', skips);
+        button.value = skips ? 'use' : 'skip';
+      }
       form.closest('.modal')?.querySelector('[data-bs-dismiss]')?.click();
       waiting += 1;
       // One after another, because every answer changes the same import. The page is updated after the last one.
@@ -149,6 +155,12 @@
       }).catch(() => window.location.reload()); // shows what was saved, or the page to sign in
     });
 
+    // The list keeps its rows and columns, so that nothing moves up into the place of a skipped row.
+    refresh.addEventListener('htmx:configRequest', event => {
+      const list = (selector, name) => [...content.querySelectorAll(selector)].map(part => part.dataset[name]).join(',');
+      event.detail.parameters.rows = list('tr[data-nbi-row]', 'nbiRow');
+      if (keepColumns) event.detail.parameters.columns = list('th[data-nbi-column]', 'nbiColumn');
+    });
     for (const name of ['htmx:responseError', 'htmx:sendError']) {
       refresh.addEventListener(name, () => window.location.reload());
     }
@@ -159,39 +171,89 @@
       } else if (!event.detail.serverResponse.includes('id="nbi-check"')) {
         event.detail.shouldSwap = false; // another page, such as the progress of a check by another user
         window.location.reload();
-      } else {
-        before = {
-          tops: new Map(rows().map(row => [row.dataset.nbiRow, row.getBoundingClientRect().top])),
-          lefts: scrolled().map(part => part.scrollLeft),
-          card: document.getElementById('nbi-rows').getBoundingClientRect().top,
-        };
       }
-    });
-
-    // Moves the new list to where the old one was. A row that has left the list gives its place to the next one.
-    const place = () => {
-      scrolled().forEach((part, index) => { part.scrollLeft = before.lefts[index] ?? 0; });
-      const top = before.tops.get(current);
-      if (current && (top === undefined || top < 0 || top > window.innerHeight)) return null; // the user is elsewhere
-      const numbers = [...before.tops.keys()];
-      const found = new Map(rows().map(row => [row.dataset.nbiRow, row]));
-      const next = numbers.slice(numbers.indexOf(current)).find(number => found.has(number));
-      const row = current ? found.get(next) : null;
-      const [part, target] = row ? [row, top] : [document.getElementById('nbi-rows'), before.card];
-      window.scrollBy({ top: part.getBoundingClientRect().top - target, behavior: 'instant' });
-      return row;
-    };
-    document.addEventListener('htmx:afterSwap', event => {
-      if (event.detail.requestConfig?.elt === refresh) place();
     });
     document.addEventListener('htmx:afterSettle', event => {
-      if (event.detail.requestConfig?.elt !== refresh) return;
-      // NetBox has now replaced the select fields above the list, which can change their height.
-      const row = place();
-      if (document.activeElement === document.body) {
-        row?.querySelector('[data-nbi-stay] button')?.focus({ preventScroll: true });
-      }
+      const fresh = next.firstElementChild;
+      if (event.detail.requestConfig?.elt !== refresh || !fresh) return;
+      if (!waiting) inPlace(() => change(content, fresh));
+      for (const select of next.querySelectorAll('select')) select.tomselect?.destroy();
+      next.replaceChildren();
     });
+
+    // Runs `update` and keeps the row that was clicked, or else the list, where it is on the screen.
+    const inPlace = update => {
+      const card = document.getElementById('nbi-rows');
+      const row = current && card.querySelector(`tr[data-nbi-row="${current}"]`);
+      const part = current ? row : card;
+      const top = part?.getBoundingClientRect().top;
+      update();
+      card.style.marginTop = '';
+      content.style.paddingBottom = '';
+      if (!part || top < 0 || top > window.innerHeight) return; // the user is looking at something else
+      const moved = () => part.getBoundingClientRect().top - top;
+      window.scrollBy({ top: moved(), behavior: 'instant' });
+      // At the start or the end of the page, scrolling is not enough. Then a gap takes the place of what is gone.
+      if (moved() < -0.5) card.style.marginTop = `${-moved()}px`;
+      if (moved() > 0.5) {
+        content.style.paddingBottom = `${moved()}px`;
+        window.scrollBy({ top: moved(), behavior: 'instant' });
+      }
+    };
+
+    // Makes `old` equal to `fresh`, and leaves alone what is equal already: also what was typed, selected or opened.
+    const change = (old, fresh) => {
+      if (old.isEqualNode(fresh)) return;
+      for (const { name } of [...old.attributes]) {
+        if (!fresh.hasAttribute(name) && name !== 'open') old.removeAttribute(name);
+      }
+      for (const { name, value } of [...fresh.attributes]) {
+        if (old.getAttribute(name) !== value) old.setAttribute(name, value);
+      }
+      if (old.matches('[data-nbi-panel]')) return; // the open form of a problem is not part of the page
+      let place = old.firstChild;
+      for (const node of [...fresh.childNodes]) {
+        if (isWidget(node)) continue; // moves together with its select field
+        const match = counterpart(place, node);
+        if (match) {
+          if (match !== place) old.insertBefore(match, place);
+          if (match.nodeType !== Node.ELEMENT_NODE) {
+            if (match.data !== node.data) match.data = node.data;
+          } else if (match.tagName !== 'SELECT') {
+            change(match, node);
+          }
+          place = match.nextSibling;
+          if (isWidget(place)) place = place.nextSibling;
+        } else {
+          const widget = isWidget(node.nextSibling) ? node.nextSibling : null;
+          old.insertBefore(node, place);
+          if (widget) old.insertBefore(widget, place);
+        }
+      }
+      while (place) {
+        const gone = place;
+        place = isWidget(place.nextSibling) ? place.nextSibling.nextSibling : place.nextSibling;
+        gone.tomselect?.destroy(); // removes the list after it, too
+        gone.remove();
+      }
+    };
+
+    // The list that NetBox draws for a select field, right after the field itself.
+    const isWidget = node => Boolean(node?.classList?.contains('ts-wrapper'));
+    const keyOf = node => node.dataset?.nbiRow || node.dataset?.nbiKey || node.id || '';
+    const options = select => [...select.options].map(option => `${option.value}\n${option.text}`).sort().join('\n');
+
+    // The node from `place` onward that `node` is the new version of.
+    const counterpart = (place, node) => {
+      for (let old = place; old; old = old.nextSibling) {
+        if (old.nodeName !== node.nodeName || keyOf(old) !== keyOf(node) || isWidget(old)) continue;
+        if (old.nodeName === 'SELECT' && options(old) !== options(node)) return null;
+        // htmx has read this address already, so a changed one needs the new element.
+        if (old.nodeType === Node.ELEMENT_NODE && old.getAttribute('hx-get') !== node.getAttribute('hx-get')) return null;
+        return old;
+      }
+      return null;
+    };
   }
 
   // Back from the next page: show the page as it was before the click.

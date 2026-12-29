@@ -121,7 +121,8 @@ list. This can be undone under **Problems**.
 
 Select the pencil at the end of a row to edit its values. Select **Skip Row** next
 to it to leave the row out of the import, and **Include Row** to import it after
-all. The list stays in the same place, so you can go through many rows quickly.
+all. The row stays in the list until you open another tab or page, so nothing moves
+while you go through the rows.
 
 ### Existing objects
 
