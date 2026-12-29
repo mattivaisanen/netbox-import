@@ -19,7 +19,9 @@
 /* Long lists inside a problem scroll, so that the next problem stays in reach. */
 .nbi-list { max-height: 24rem; overflow: auto; }
 .nbi-cell { max-width: 20rem; overflow-wrap: break-word; }
-.nbi-column { min-width: 14rem; }
+.nbi-column { min-width: 16rem; }
+.nbi-field { min-width: 0; }
+.nbi-asterisk { font-size: .625rem; vertical-align: super; cursor: help; }
 /* This table never scrolls sideways, because a scrolling table cuts off the lists of fields that open inside it. */
 .nbi-columns .nbi-cell { overflow-wrap: anywhere; }
 /* A skipped row is gray, also its problems. Its buttons are not, because they still work. */
@@ -29,6 +31,25 @@
 .nbi-either { display: inline-grid; justify-items: center; }
 .nbi-either > span { grid-area: 1 / 1; }
 tr:not(.nbi-skipped) .nbi-either > :last-child, .nbi-skipped .nbi-either > :first-child { visibility: hidden; }
+/* The arrow and the number of a row are one button. */
+.nbi-open { display: inline-flex; align-items: center; padding-inline: .25rem .5rem; margin-inline-start: -.25rem; }
+.nbi-open .mdi { font-size: 1.25rem; transition: transform .15s; }
+.nbi-open[aria-expanded="true"] .mdi { transform: rotate(90deg); }
+/* All columns of a row. They are as wide as the visible part of the list and stay there when it scrolls sideways.
+   `contain` keeps them from changing the width of the columns above. */
+.nbi-width { container-type: inline-size; }
+.nbi-details > td { padding: 0; background-color: var(--tblr-bg-surface-secondary); }
+.nbi-unfold { contain: inline-size; display: grid; animation: nbi-unfold .15s ease-out; }
+.nbi-unfold > div { min-height: 0; overflow: hidden; position: sticky; left: 0; width: 100cqi; }
+@keyframes nbi-unfold { from { grid-template-rows: 0fr; } to { grid-template-rows: 1fr; } }
+@media (prefers-reduced-motion: reduce) { .nbi-unfold { animation: none; } .nbi-open .mdi { transition: none; } }
+.nbi-file-columns { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(14rem, 100%), 1fr)); gap: .75rem 1.5rem; margin: 0; padding: .75rem 1rem; }
+.nbi-file-columns > div { min-width: 0; }
+.nbi-file-columns dt { font-weight: 600; }
+.nbi-file-columns dd { margin: 0; white-space: pre-line; }
+.nbi-file-columns dt, .nbi-file-columns dd { overflow-wrap: anywhere; }
+/* Low enough that the first fields of Edit Row stay visible. */
+.nbi-row-file { max-height: 15.5rem; overflow: auto; }
 .nbi-result { min-width: 7rem; } /* wide enough for every state */
 .nbi-table, .object-list { position: relative; } /* keeps labels for screen readers inside a table that scrolls */
 

@@ -59,8 +59,9 @@ shows a warning. Check these columns before you continue.
 
 ### Clean up names and serial numbers
 
-Some fields have more settings below the field. Nothing is changed unless you select
-it, and the settings are remembered together with the matches.
+Select the button with the gear next to a field to change its values. When the settings
+are closed, the selected changes are listed below the field. They are remembered
+together with the matches.
 
 | Setting | Fields | Result |
 | --- | --- | --- |
@@ -71,8 +72,8 @@ it, and the settings are remembered together with the matches.
 - Check Rows shows the values after the change. A value that you enter in **Edit Row**
   is used as you type it.
 - Devices in NetBox are found also when their name has the domain, or differs only in
-  uppercase and lowercase. They are then renamed, and Check Rows shows the old and new
-  name.
+  uppercase and lowercase. They are then renamed. Check Rows shows an asterisk after the
+  new name. Point to it to see the name in NetBox.
 - If two rows have the same name after the change, they are listed as a problem with
   their names in the file.
 - IP addresses and names without a domain are not shortened.
@@ -138,6 +139,12 @@ The filter only changes what is shown. **Import** always includes all rows that
 are ready. To leave out all rows that the filter finds, select **Skip Rows** above
 the list. The button shows the number of rows, including those on other pages of the
 list. This can be undone under **Problems**.
+
+Select the arrow next to a row number to see all columns of the row as they are in the
+file, before any correction. Columns that are not imported are included, except
+passwords. This helps when a value is missing, for example the site, and another column
+shows where the device is. The same list is in **Edit Row**, under **All columns in the
+file**, with the columns that have no field of their own first.
 
 Select the pencil at the end of a row to edit its values. Select **Skip Row** next
 to it to leave the row out of the import, and **Include Row** to import it after

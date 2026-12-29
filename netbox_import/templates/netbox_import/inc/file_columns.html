@@ -1,0 +1,10 @@
+{% load i18n %}
+{% comment %}Every column of one row as it is in the file, also those that are not imported. See rowdata.file_columns().{% endcomment %}
+<dl class="nbi-file-columns">
+  {% for item in items %}
+    <div>
+      <dt>{{ item.name }}{% if item.use %} <span class="text-secondary fw-normal">({{ item.use }})</span>{% endif %}</dt>
+      <dd>{{ item.text|default:"—" }}</dd>
+    </div>
+  {% endfor %}
+</dl>

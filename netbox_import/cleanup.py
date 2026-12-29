@@ -58,6 +58,11 @@ def clean(rule, text):
     return CASES.get(rule.get('case'), str)(text)
 
 
+def is_same(rule, old, new):
+    """True if the value in NetBox differs from the new one only by what the clean-up changes."""
+    return bool(rule and old) and clean(rule, old).casefold() == new.casefold()
+
+
 def describe(rule):
     """The clean-up of a column in words, or nothing."""
     parts = {'upper': [_('uppercase')], 'lower': [_('lowercase')]}.get(rule.get('case'), [])

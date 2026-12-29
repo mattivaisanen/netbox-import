@@ -81,6 +81,28 @@ def scope_of(name, record):
     return tuple(record.get(other, '') for other in SCOPES.get(name, ()))
 
 
+def file_columns(import_, import_type, row):
+    """
+    Every column of a row, with the text from the file before any correction:
+    [{'name', 'text', 'use', 'has_field'}]. `use` says what the column is matched
+    to, unless its name says that already. `has_field` is False for comments too.
+    """
+    fields = import_.options.get('columns', [])
+    secrets = import_.options.get('sheet_notes', {}).get('secrets', [])
+    found = []
+    for index, name in enumerate(import_.headers):
+        info = import_type.fields.get(fields[index]) if index < len(fields) else None
+        if name in secrets:
+            use = _('not imported or saved')
+        elif info is None:
+            use = _('not imported')
+        else:
+            use = '' if str(info.label).lower() == name.strip().lower() else info.label
+        found.append({'name': name, 'text': row.values[index] if index < len(row.values) else '', 'use': use,
+                      'has_field': info is not None and info.name != 'comments'})
+    return found
+
+
 class RowBuilder:
     def __init__(self, import_, import_type, fixes, masks):
         self.type = import_type

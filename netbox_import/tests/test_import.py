@@ -549,6 +549,9 @@ class CleanUpTest(ImportTestCase):
         options = {'case-0': 'upper', 'domain-0': 'on', 'dns-0': 'on', 'case-1': 'upper'}
         import_, page = self.check(*rows, headers=self.headers, **options)
         self.assertEqual([row.state for row in import_.rows.all()], ['new', 'change', 'change', 'new', 'problem'])
+        # An asterisk stands for a name that differs only by the clean-up. The old name is not crossed out.
+        self.assertContains(page, 'In NetBox: sw-3.example.com')
+        self.assertNotContains(page, 'line-through">sw-')
         # A remark is moved to Comments as it is in the file.
         self.fix(import_, 'remark:comments', page.context['groups'][0]['key'])
         # A name that is typed is used as it is, and the DNS name is still the one in the file.
@@ -620,7 +623,14 @@ class FileTest(ImportTestCase):
         head = ['No', *HEADERS[:6], 'Switch', 'Switch port', 'Password']
         rows = [[number, f'sw-{number}', 'Birch Hall', 'Acme', 'Switch 24', 'Access', 'active', 'core-1', port, 'x']
                 for number, port in ((1, 'port 7'), (2, None))]
-        import_, _page = self.check(*rows, headers=head)
+        import_, page = self.check(*rows, headers=head)
+        # The arrow of a row and Edit Row show every column of the file, but no passwords.
+        shown = {item['name']: (item['text'], item['use']) for item in page.context['rows'][0]['file_columns']}
+        self.assertEqual(list(shown), head)
+        self.assertEqual(
+            [shown[name] for name in ('No', 'Name', 'Password')],
+            [('1', 'not imported'), ('sw-1', ''), ('', 'not imported or saved')])
+        self.assertContains(self.client.get(self.page('import_row', import_, number=2)), 'Switch port')
         self.assertEqual(import_.options['columns'][0], '')
         self.assertEqual(import_.options['columns'][-3:], ['comments', 'comments', ''])
         self.import_rows(import_)

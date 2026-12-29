@@ -63,6 +63,33 @@
 
   // Step 2: options that depend on a field are shown only when a column is matched to it.
   const columns = document.querySelector('[data-nbi-columns]');
+  // The settings behind the button of a column. When they are closed, a line of text says what is selected.
+  const updateCleanUp = (row, matched) => {
+    const part = name => row.querySelector(`[data-nbi-${name}]`);
+    const field = row.querySelector('select[name^="column-"]').value;
+    const has = list => columns.dataset[list].split(' ').includes(field);
+    const button = part('clean-button');
+    button.classList.toggle('invisible', !has('nbiCase'));
+    if (!has('nbiCase')) button.setAttribute('aria-expanded', 'false');
+    const isOpen = button.getAttribute('aria-expanded') === 'true';
+    const domain = part('domain');
+    const fullName = part('full-name');
+    if (domain) domain.hidden = !has('nbiDomains');
+    if (fullName) {
+      fullName.hidden = field !== 'name' || matched.has('mgmt_dns') || !domain.querySelector('input').checked;
+    }
+    const letters = part('clean').querySelector('select');
+    const selected = letters.value ? [letters.selectedOptions[0].text] : [];
+    for (const label of part('clean').querySelectorAll('label')) {
+      if (label.querySelector('input').checked && !label.hidden && !domain.hidden) {
+        selected.push(label.textContent.trim());
+      }
+    }
+    part('clean').hidden = !isOpen;
+    // One sentence: Change to uppercase, remove the domain.
+    part('clean-text').textContent = selected.map((text, index) => index ? text[0].toLowerCase() + text.slice(1) : text).join(', ');
+    part('clean-text').hidden = isOpen || !selected.length || !has('nbiCase');
+  };
   const update = () => {
     const matched = new Set([...columns.querySelectorAll('select[name^="column-"]')].map(select => select.value));
     for (const part of document.querySelectorAll('[data-nbi-needs]')) {
@@ -71,17 +98,7 @@
     for (const part of document.querySelectorAll('[data-nbi-lacks]')) {
       part.hidden = matched.has(part.dataset.nbiLacks);
     }
-    // The clean-up of a column depends on its own field.
-    for (const row of columns.querySelectorAll('tbody tr')) {
-      const field = row.querySelector('select[name^="column-"]').value;
-      for (const part of row.querySelectorAll('[data-nbi-for]')) {
-        part.hidden = !part.dataset.nbiFor.split(' ').includes(field);
-      }
-      const fullName = row.querySelector('[data-nbi-full-name]');
-      if (fullName) {
-        fullName.hidden = field !== 'name' || matched.has('mgmt_dns') || !row.querySelector('[data-nbi-domain]').checked;
-      }
-    }
+    for (const row of columns.querySelectorAll('tbody tr')) updateCleanUp(row, matched);
   };
   if (columns) {
     columns.addEventListener('change', event => {
@@ -92,6 +109,12 @@
       for (const badge of row.querySelectorAll('[data-nbi-state]')) {
         badge.hidden = badge.dataset.nbiState !== state;
       }
+      update();
+    });
+    columns.addEventListener('click', event => {
+      const button = event.target.closest('[data-nbi-clean-button]');
+      if (!button) return;
+      button.setAttribute('aria-expanded', button.getAttribute('aria-expanded') !== 'true');
       update();
     });
     update();
@@ -112,6 +135,16 @@
       document.getElementById(show.dataset.nbiShow).hidden = false;
       show.closest('[data-nbi-hides]')?.setAttribute('hidden', '');
     }
+  });
+
+  // The arrow of a row opens all its columns below it.
+  const unfold = (button, isOpen) => {
+    button.setAttribute('aria-expanded', isOpen);
+    button.closest('table').querySelector(`#${button.dataset.nbiDetails}`).hidden = !isOpen;
+  };
+  document.addEventListener('click', event => {
+    const button = event.target.closest('[data-nbi-details]');
+    if (button) unfold(button, button.getAttribute('aria-expanded') !== 'true');
   });
 
   // One click is enough, also when the server needs a while. Then the button shows that work is under way.
@@ -188,6 +221,11 @@
     document.addEventListener('htmx:afterSettle', event => {
       const fresh = next.firstElementChild;
       if (event.detail.requestConfig?.elt !== refresh || !fresh) return;
+      // Rows that are open stay open.
+      for (const button of content.querySelectorAll('[data-nbi-details][aria-expanded="true"]')) {
+        const same = fresh.querySelector(`[data-nbi-details="${button.dataset.nbiDetails}"]`);
+        if (same) unfold(same, true);
+      }
       if (!waiting) inPlace(() => change(content, fresh));
       for (const select of next.querySelectorAll('select')) select.tomselect?.destroy();
       next.replaceChildren();
