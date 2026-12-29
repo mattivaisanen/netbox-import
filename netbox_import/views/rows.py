@@ -45,9 +45,8 @@ class CheckView(StepMixin, View):
         import_type = get_type(import_.model._meta.label_lower)
         counts = dict(import_.rows.values_list('state').annotate(count=Count('pk')).order_by())
         result = import_.check_result
-        solved = {fix['key'] for fix in import_.fixes if fix['key']} if not import_.is_checked else set()
-        found = [group for group in result.get('groups', []) if group['key'] not in solved]
-        suggested, in_library, missing, single = bulk.split(found, import_type, request.user)
+        found = open_problems(import_)
+        suggested, in_library, missing, single = lists = bulk.split(found, import_type, request.user)
         shown = single if request.GET.get('all') else single[:MAX_GROUPS]
         groups = [describe(group, import_type, request.user) for group in shown]
         for group in groups:
@@ -58,9 +57,7 @@ class CheckView(StepMixin, View):
                                               extra=[('', _('Select a value'))])
 
         state = request.GET.get('state', '')
-        problem, keys, field = find_problem(
-            request.GET.get('problem', ''), found, suggested, in_library, missing, import_type, request.user)
-        row_filter = RowFilter(import_, import_type, request.GET, keys)
+        problem, field, row_filter = read_filter(request, import_, import_type, found, lists)
         page = Paginator(row_filter.rows(import_, state), ROWS_PER_PAGE).get_page(request.GET.get('page'))
         names = {name for row in page for name in row.preview}
         names |= {item['field'] for row in page for item in row.problems if item['field'] in import_type.fields}
@@ -96,6 +93,8 @@ class CheckView(StepMixin, View):
             'mask_count': result.get('notes', {}).get(SINGLE_HOST, 0), 'mask_lengths': range(8, 33),
             'tabs': labels, 'state': state, 'shown_problem': problem, 'page': page,
             'search': row_filter.search, 'filters': row_filter.selects(), 'is_filtered': row_filter.is_active,
+            'filter_text': row_filter.describe(),
+            'skip_count': len(row_filter.to_skip(state, skipped)) if problem or row_filter.is_active else 0,
             'page_numbers': list(page.paginator.get_elided_page_range(page.number, on_each_side=2, on_ends=1)),
             'columns': [(name, import_type.fields[name].label) for name in names],
             'rows': [shown_row(row, names, skipped) for row in page],
@@ -104,6 +103,20 @@ class CheckView(StepMixin, View):
             'summary': describe_plan(import_type, new, change),
             'needs_approval': approvals.is_active(),
         }
+
+
+def open_problems(import_):
+    """The groups of the last check without those that have been corrected since."""
+    solved = {fix['key'] for fix in import_.fixes if fix['key']} if not import_.is_checked else set()
+    return [group for group in import_.check_result.get('groups', []) if group['key'] not in solved]
+
+
+def read_filter(request, import_, import_type, found, lists):
+    """(title of the shown problem, its field, RowFilter) from the address of the page. lists: see bulk.split()."""
+    suggested, in_library, missing, _single = lists
+    problem, keys, field = find_problem(
+        request.GET.get('problem', ''), found, suggested, in_library, missing, import_type, request.user)
+    return problem, field, RowFilter(import_, import_type, request.GET, keys)
 
 
 def find_problem(name, found, suggested, in_library, missing, import_type, user):

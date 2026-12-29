@@ -292,6 +292,32 @@ class FlowTest(ImportTestCase):
             self.page('import_row', import_, number=3), {'action': 'skip'}, headers={'referer': f'{url}?q=pine'})
         self.assertRedirects(page, f'{url}?q=pine')
 
+    def test_skip_rows_by_a_column_that_is_not_imported(self):
+        rows = [[f'sw-{number}', 'Birch Hall', 'Acme', 'Switch 24', 'Access', 'active', None, None, state]
+                for number, state in enumerate(['Used', 'Scrapped', 'Scrapped', None], start=1)]
+        import_, _page = self.check(*rows, headers=[*HEADERS, 'Condition'])
+        options = {**import_.options, 'columns': [*import_.options['columns'][:-1], '']}
+        Import.objects.filter(pk=import_.pk).update(options=options)
+        query = '?column=8:Scrapped'
+        page = self.client.get(self.page('import_check', import_) + query)
+        self.assertEqual([item['row'].number for item in page.context['rows']], [3, 4])
+        self.assertContains(page, 'Skip 2 Rows')
+        url = self.page('import_fix', import_)
+        for limit in (50, 1):  # a large file is not checked again after every click
+            with self.subTest(limit=limit), mock.patch('netbox_import.views.fixes.get_number', return_value=limit):
+                # Another number of rows than the page showed, or no filter at all.
+                self.client.post(url + query, {'action': 'skiprows:3'})
+                self.assertEqual(self.client.post(url, {'action': 'skiprows:4'}).status_code, 404)
+                self.assertFalse(import_.rows.filter(state='skipped').exists())
+                self.client.post(url + query, {'action': 'skiprows:2'})
+                self.assertEqual([row.number for row in import_.rows.filter(state='skipped')], [3, 4])
+                import_.refresh_from_db()
+                self.client.post(url, {'action': 'undo', 'id': import_.fixes[-1]['id']})
+                self.assertFalse(import_.rows.filter(state='skipped').exists())
+        self.client.post(url + query, {'action': 'skiprows:2'})
+        self.import_rows(import_)
+        self.assertEqual(set(Device.objects.values_list('name', flat=True)), {'sw-1', 'sw-4'})
+
     def test_another_user_is_faster(self):
         """A name and an address that somebody else adds while the import is running."""
         import_, _page = self.check(*(

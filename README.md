@@ -55,7 +55,7 @@ sent to other services.
 In NetBox's Python environment:
 
 ```bash
-pip install git+https://github.com/mattivaisanen/netbox-import.git@v0.2.0
+pip install git+https://github.com/mattivaisanen/netbox-import.git@v0.3.0
 ```
 
 Add it to `configuration.py`:
@@ -82,8 +82,16 @@ usual NetBox permissions for the objects that they import. See
 
 ## Upgrading
 
-Back up the database, install the new release tag with `pip install --upgrade`,
-run `migrate` and `collectstatic` again and restart NetBox and its worker. The
+Back up the database and install the new release tag with `pip install --upgrade`.
+Then run these commands, and restart NetBox and its worker:
+
+```bash
+cd /opt/netbox/netbox
+python manage.py migrate
+python manage.py collectstatic --no-input
+```
+
+Without `collectstatic`, the pages keep the old stylesheet and can look wrong. The
 [changelog](CHANGELOG.md) lists what changes.
 
 ## Uninstalling

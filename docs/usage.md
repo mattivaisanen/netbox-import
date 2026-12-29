@@ -103,12 +103,17 @@ rows can also be filtered:
 
 - **Search** finds a row number, or text in any value of a row. Fields without
   their own column are included.
-- The other fields list the values in the file, for example sites, roles and
-  statuses. **Blank** finds rows without a value.
+- The next fields list the values of the most common columns, for example sites
+  and statuses. **Blank** finds rows without a value.
+- **Other column** lists the values of all other columns in the file, also those
+  that are not imported. Columns with many different values, such as names, are not
+  in the list. Use the search for them.
 - The tabs show how many of the filtered rows are new or have problems.
 
 The filter only changes what is shown. **Import** always includes all rows that
-are ready.
+are ready. To leave out all rows that the filter finds, select **Skip Rows** above
+the list. The button shows the number of rows, including those on other pages of the
+list. This can be undone under **Problems**.
 
 Select the pencil at the end of a row to edit its values. Select **Skip Row** next
 to it to leave the row out of the import, and **Include Row** to import it after

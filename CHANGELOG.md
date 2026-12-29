@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.3.0 (2026-12-29)
+
+New:
+
+- The filter on Check Rows also finds values in columns that are not imported.
+- All rows that the filter finds can be skipped with one button. This can be
+  undone.
+
+Fixed:
+
+- The filter on Check Rows takes up one line on a normal screen, and its fields
+  are no longer below each other when the browser uses an old stylesheet.
+- Browsers load the new stylesheet and script after an upgrade.
+
 ## 0.2.0 (2026-12-29)
 
 New:
