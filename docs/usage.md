@@ -6,15 +6,20 @@ has four steps. You can leave the page at any time and continue later from
 
 ## 1. Add File
 
-Add a file, or paste cells that you have copied from a spreadsheet. If NetBox has
-data sources, you can also select one of their files. The plugin suggests the
-object type, the sheet and the header row. Change them if they are not correct.
+Select the object type first, for example **Devices**. It sets which NetBox fields
+the columns can be matched to. The Import buttons on NetBox's own lists select it
+for you.
+
+Then add a file, or paste cells that you have copied from a spreadsheet. If NetBox
+has data sources, you can also select one of their files. The plugin suggests the
+sheet and the header row. Change them if they are not correct.
 
 Each sheet of an Excel file is imported separately, with its own object type and
 columns. After the import, the other sheets are listed on the result page. Select
-**Import Sheet** to continue with one of them.
+**Import Sheet** to continue with one of them. Its object type is suggested based on
+the column names.
 
-You can also download an Excel template. It has a column for each NetBox field,
+You can also download an Excel template for the selected object type. It has a column for each NetBox field,
 with required fields first, and lists of allowed values.
 
 When the file is read:
@@ -37,7 +42,16 @@ to.
 | Matched | The column name identifies the field. |
 | Remembered | The match comes from a previous file with the same columns. |
 | Needs Review | The column name is ambiguous or misspelled, the match is based on the values only, or the values do not fit the column name. |
+| To Comments | The column does not fit another field, so its values are added to Comments. |
 | Not Imported | The column is not used. |
+
+All fields of the object type are in the list. If a field is missing, select
+**Change Object Type**.
+
+Columns that do not fit a field are added to Comments, with the column name before
+each value. Select **Do not import** to leave a column out. Columns that only
+number the rows, and columns without values, are not imported. Some types, such as
+interfaces, have no comments. Their unmatched columns are not imported.
 
 If the values clearly belong to another field than the column name suggests, such
 as MAC addresses in a column called "Serial", the plugin suggests that field and
@@ -61,11 +75,13 @@ affects.
 
 Values with a suggested correction are in one list at the top. Clear the
 suggestions that are not correct, and apply the others together. To answer one
-of them differently, select **Other Options**. A similar name with another number,
-such as another model, is not in the list. It is always confirmed separately.
+of them differently, select **Other Options**. A similar name with another number
+is not in the list. It is always confirmed separately. The same applies to device
+types with a similar but not identical name, because they are usually other models.
 
 | Problem | Options |
 | --- | --- |
+| Device types do not exist, but are in the device type library | Add the selected device types |
 | An object does not exist in NetBox | Use a similar object, add it, select another, or leave the field blank |
 | Many locations or racks do not exist | Add all of them, or leave the field blank |
 | A column contains other text, such as a remark in the IP address column | Move the text to Comments, or remove it |
@@ -82,8 +98,21 @@ Every correction can be undone. Files with more than 50 rows are checked in the
 background. This takes about 20 seconds for 500 devices with IP addresses.
 Correct all problems first, and then select **Check Again**.
 
-Select the pencil at the end of a row to edit its values. Select **Skip Row** to
-leave the row out of the import.
+To see only the rows of one problem, select **Show Rows** next to it. The list of
+rows can also be filtered:
+
+- **Search** finds a row number, or text in any value of a row. Fields without
+  their own column are included.
+- The other fields list the values in the file, for example sites, roles and
+  statuses. **Blank** finds rows without a value.
+- The tabs show how many of the filtered rows are new or have problems.
+
+The filter only changes what is shown. **Import** always includes all rows that
+are ready.
+
+Select the pencil at the end of a row to edit its values. Select **Skip Row** next
+to it to leave the row out of the import, and **Include Row** to import it after
+all. The list stays in the same place, so you can go through many rows quickly.
 
 ### Existing objects
 
@@ -99,8 +128,25 @@ used, unless you match them yourself.
 ### New device types
 
 Devices get their ports from the device type when they are created. Ports that
-are added to a device type later are not added to existing devices. To include
-the ports, paste or upload a device type definition (YAML).
+are added to a device type later are not added to existing devices.
+
+The plugin includes the [NetBox device type
+library](https://github.com/netbox-community/devicetype-library). Missing device
+types are compared with it by model and part number:
+
+- If the library has the device type, confirm it with **Add From Library**. Several
+  device types are shown in one list and added together.
+- If there is no match, select **Add Device Type** and search the library by a part
+  of the manufacturer, model or part number.
+- If the library does not have it, enter the device type in the form below the
+  search. To include the ports, paste or upload a definition (YAML).
+
+Device types from the library are added with their interfaces and other ports. If
+NetBox already has the manufacturer, its name in NetBox is used. Module bay types
+that do not exist in NetBox are left out. Pictures are not included. The library is
+updated with new versions of the plugin, and the search shows its date.
+
+If the file has no device type for some rows, you can also add one for all of them.
 
 You can also import device types from a YAML or JSON file, including their
 interfaces and other components. Components are created for new device types only.

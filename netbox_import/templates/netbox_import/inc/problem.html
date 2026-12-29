@@ -7,11 +7,13 @@
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
       <div class="nbi-grow">
         <div><i class="mdi mdi-alert text-danger me-1" aria-hidden="true"></i><strong class="text-break">{{ group.title }}</strong></div>
-        <div class="text-secondary">{{ group.text }}
-          {% if group.rows > 3 %}<a href="?problem={{ group.key }}#nbi-rows">{% trans "Show rows" %}</a>{% endif %}
-        </div>
+        <div class="text-secondary">{{ group.text }}</div>
       </div>
       <div class="btn-list align-items-center">
+        <a class="btn btn-outline-primary" href="{% url 'plugins:netbox_import:import_check' pk=import.pk %}?problem={{ group.key }}{% if request.GET.all %}&amp;all=1{% endif %}#nbi-rows">{% blocktrans count counter=group.rows %}Show Row{% plural %}Show Rows{% endblocktrans %}</a>
+        {% if group.library %}
+          <button type="submit" name="action" value="library:{{ group.library.slug }}" class="btn btn-outline-primary">{% trans "Add From Library" %}</button>
+        {% endif %}
         {% with first=group.suggestions.0 %}{% if first %}
           <button type="submit" name="action" value="suggestion:0" class="btn btn-outline-primary">{% blocktrans with name=first.label %}Use {{ name }}{% endblocktrans %}</button>
         {% endif %}{% endwith %}

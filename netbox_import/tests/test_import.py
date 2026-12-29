@@ -27,6 +27,7 @@ from netbox.registry import registry
 from netbox.views.generic import BulkImportView
 from users.models import ObjectPermission, User
 
+from ..columns import guess_type
 from ..middleware import ImportPageMiddleware
 from ..models import Import, SavedMatch
 from ..runner import Runner
@@ -60,10 +61,10 @@ class ImportTestCase(TestCase):
     def page(self, name, import_=None, **kwargs):
         return reverse(f'plugins:netbox_import:{name}', kwargs={'pk': import_.pk, **kwargs} if import_ else kwargs)
 
-    def check(self, *rows, headers=HEADERS, name='list.xlsx', content=None, label='', **options):
+    def check(self, *rows, headers=HEADERS, name='list.xlsx', content=None, label='dcim.device', **options):
         """Go through steps 1 and 2 the way a browser does. Returns the import and the Check Rows page."""
         file = SimpleUploadedFile(name, content or excel(headers, *rows))
-        shown = self.client.post(f'{self.page("import_new")}?type={label}', {'file': file}, follow=True).context
+        shown = self.client.post(self.page('import_new'), {'file': file, 'type': label}, follow=True).context
         import_ = Import.objects.latest('pk')
         columns = self.client.post(self.page('import_file', import_), {
             'shown_sheet': shown['index'], 'sheet': shown['index'], 'type': shown['type'],
@@ -120,6 +121,21 @@ class FlowTest(ImportTestCase):
 
         self.client.post(self.page('import_undo', import_))
         self.assertFalse(Device.objects.exists() or Interface.objects.exists() or IPAddress.objects.exists())
+
+    def test_skip_from_the_list(self):
+        rows = [[f'sw-{number}', 'Nowhere', 'Acme', 'Switch 24', 'Access', 'active', None, None] for number in (1, 2)]
+        import_, _page = self.check(*rows)
+        for limit in (50, 1):  # a large file is not checked again after every click
+            with self.subTest(limit=limit), mock.patch('netbox_import.views.fixes.get_number', return_value=limit):
+                url = self.page('import_row', import_, number=2)
+                shown = {'referer': self.page('import_check', import_) + '?state=problem&page=1'}
+                page = self.client.post(url, {'action': 'skip'}, headers=shown, follow=True)
+                self.assertEqual(page.context['state'], 'problem')  # still the same part of the list
+                self.assertEqual([item['row'].number for item in page.context['rows']], [3])
+                page = self.client.get(self.page('import_check', import_), {'state': 'skipped'})
+                self.assertContains(page, 'Include row 2')
+                self.client.post(url, {'action': 'use'})
+                self.assertFalse(import_.rows.filter(state='skipped').exists())
 
     def test_undo_keeps_later_work(self):
         import_, _page = self.check(['sw-1', 'Birch Hall', 'Acme', 'Switch 24', 'Access', 'active', None, None])
@@ -196,6 +212,45 @@ class FlowTest(ImportTestCase):
         self.import_rows(import_)
         self.assertEqual(Device.objects.get().device_type.manufacturer.name, 'Newco')
 
+    def test_device_types_from_the_library(self):
+        """Models of the library are added together. The manufacturer keeps the name that it has in NetBox."""
+        Manufacturer.objects.create(name='Cisco Systems', slug='cisco-systems')
+        DeviceType.objects.create(manufacturer=Manufacturer.objects.get(name='Acme'), model='C9300-24P', slug='c9300')
+        import_, page = self.check(
+            ['sw-1', 'Birch Hall', 'Cisco Systems', 'C9300-24T', 'Access', 'active', None, None],
+            ['sw-2', 'Birch Hall', 'Juniper Networks', 'ex4300 48t', 'Access', 'active', None, None])
+        found = page.context['in_library']
+        self.assertEqual({item['name'] for item in found}, {'Cisco Catalyst 9300-24T', 'Juniper EX4300-48T'})
+        self.assertEqual(page.context['suggested'], [])
+        page = self.fix(import_, 'libraries', use=[item['key'] for item in found])
+        self.assertEqual(page.context['group_count'], 0)
+        self.assertFalse(DeviceType.objects.filter(model='EX4300-48T').exists())
+        self.import_rows(import_)
+        self.assertEqual(
+            set(Device.objects.values_list('name', 'device_type__manufacturer__name', 'device_type__model')),
+            {('sw-1', 'Cisco Systems', 'Catalyst 9300-24T'), ('sw-2', 'Juniper', 'EX4300-48T')})
+        self.assertGreater(Device.objects.get(name='sw-2').interfaces.count(), 48)
+
+    def test_search_library_for_rows_without_a_device_type(self):
+        import_, page = self.check(
+            ['sw-1', 'Birch Hall', 'Access', 'active'], headers=['Name', 'Site', 'Role', 'Status'],
+            label='dcim.device')
+        group, = page.context['groups']
+        self.assertTrue(group['can_add'])
+        found = self.client.get(self.page('import_panel', import_), {
+            'key': group['key'], 'action': 'add', 'q': 'juniper 4300-48t'}).context['found']
+        self.fix(import_, f'library:{found[0].slug}', group['key'])
+        self.import_rows(import_)
+        self.assertEqual(Device.objects.get().device_type.model, 'EX4300-48T')
+
+    def test_many_new_device_types_of_a_new_manufacturer(self):
+        import_, page = self.check(*(
+            [f'hub-{number}', 'Birch Hall', 'Newco', f'Z{number}Q', 'Access', 'active', None, None]
+            for number in range(20)))
+        self.assertEqual([item['count'] for item in page.context['missing']], [20])
+        page = self.fix(import_, 'addall:device_type')
+        self.assertEqual(page.context['group_count'], 0)
+
     def test_address_of_another_device_is_not_moved(self):
         owner = self.device('owner')
         interface = Interface.objects.create(device=owner, name='eth0', type='other')
@@ -206,6 +261,36 @@ class FlowTest(ImportTestCase):
         self.import_rows(import_)
         address.refresh_from_db()
         self.assertEqual(address.assigned_object, interface)
+
+    def test_filter_rows(self):
+        import_, page = self.check(
+            ['sw-1', 'Birch Hall', 'Acme', 'Switch 24', 'Access', 'active', None, None, 'AB177'],
+            ['sw-2', 'Pine Yard', 'Acme', 'Switch 24', 'Access', 'active', None, None, 'AB177'],
+            ['sw-3', 'Pine Yard', 'Acme', 'Switch 24', 'Access', 'planned', None, 'Near the door', None],
+            ['sw-4', 'Pine Yard', 'Acme', 'Switch 24', None, 'active', None, None, None],
+            headers=[*HEADERS, 'Serial'])
+        url = self.page('import_check', import_)
+
+        def numbers(**query):
+            return [item['row'].number for item in self.client.get(url, query).context['rows']]
+
+        # Every problem can show its rows, also one with a single row.
+        for group in page.context['groups']:
+            self.assertContains(page, f'?problem={group["key"]}#nbi-rows')
+        keys = {group['kind']: group['key'] for group in page.context['groups']}
+        self.assertEqual(numbers(problem=keys['duplicate']), [2, 3])
+        self.assertEqual(numbers(problem=keys['duplicate'], q='pine'), [3])
+        self.assertEqual(numbers(q='SW-3'), [4])
+        self.assertEqual(numbers(q='5'), [5])
+        self.assertEqual(numbers(q='near the'), [4])  # Comments have no column in the list
+        self.assertEqual(numbers(**{'field-site': 'Pine Yard', 'field-status': 'Active'}), [3, 5])
+        self.assertEqual(numbers(**{'field-role': 'null'}), [5])
+        self.assertEqual(numbers(state='new', **{'field-site': 'Pine Yard'}), [4])
+        self.assertContains(self.client.get(url, {'q': 'nothing'}), 'No rows match the filter.')
+        # A corrected row leads back to the same list.
+        page = self.client.post(
+            self.page('import_row', import_, number=3), {'action': 'skip'}, headers={'referer': f'{url}?q=pine'})
+        self.assertRedirects(page, f'{url}?q=pine')
 
     def test_another_user_is_faster(self):
         """A name and an address that somebody else adds while the import is running."""
@@ -250,6 +335,29 @@ class FileTest(ImportTestCase):
             ['sw-1', 'Birch Hall', 'AB177', '02:00:5e:10:00:01'], headers=['Nmae', 'Site', 'Serial', 'MAC'])
         self.assertEqual(import_.options['columns'], ['name', 'site', 'serial', 'mgmt_mac'])
 
+    def test_columns_without_a_field(self):
+        """They go to Comments, except a column that only counts the rows."""
+        head = ['No', *HEADERS[:6], 'Switch', 'Switch port', 'Password']
+        rows = [[number, f'sw-{number}', 'Birch Hall', 'Acme', 'Switch 24', 'Access', 'active', 'core-1', port, 'x']
+                for number, port in ((1, 'port 7'), (2, None))]
+        import_, _page = self.check(*rows, headers=head)
+        self.assertEqual(import_.options['columns'][0], '')
+        self.assertEqual(import_.options['columns'][-3:], ['comments', 'comments', ''])
+        self.import_rows(import_)
+        self.assertEqual(dict(Device.objects.values_list('name', 'comments')), {
+            'sw-1': 'Switch: core-1\n\nSwitch port: port 7', 'sw-2': 'Switch: core-1'})
+
+    def test_object_type_is_selected_first(self):
+        page = self.client.post(self.page('import_new'), {'cells': 'Name\tIP\nsw-1\t192.0.2.1'})
+        self.assertContains(page, 'Select an object type.')
+        self.assertContains(page, 'Interfaces (Virtualization)')  # not the ones of devices
+        self.assertContains(page, 'sw-1')  # nothing has to be pasted again
+        self.assertFalse(Import.objects.exists())
+        # A list of hosts is about devices, unless something in it is only true for virtual machines.
+        allowed = {'dcim.device', 'virtualization.virtualmachine'}
+        self.assertEqual(guess_type(['Hostname', 'IP', 'MAC'], allowed), 'dcim.device')
+        self.assertEqual(guess_type(['Hostname', 'IP', 'RAM'], allowed), 'virtualization.virtualmachine')
+
     def test_sheets_with_different_columns(self):
         book = Workbook()
         book.active.title = 'Sites'
@@ -278,7 +386,8 @@ class FileTest(ImportTestCase):
     def test_bad_input_is_no_server_error(self):
         for name, content in (('a.xlsx', b'PK\x03\x04no'), ('a.json', b'{'), ('a.exe', b'\0\1'), ('a.csv', b'a;b\n')):
             file = SimpleUploadedFile(name, content)
-            self.assertEqual(self.client.post(self.page('import_new'), {'file': file}, follow=True).status_code, 200)
+            self.assertEqual(self.client.post(
+                self.page('import_new'), {'file': file, 'type': 'dcim.device'}, follow=True).status_code, 200)
         import_, _page = self.check(['sw-1', 'Nowhere', 'Acme', 'Switch 24', 'Access', 'active', None, None])
         for text in ('²', '-1', '9' * 30, 'x'):
             page = self.client.get(self.page('import_check', import_), {'page': text, 'state': text, 'problem': text})
@@ -336,9 +445,10 @@ class ReplaceTest(ImportTestCase):
     def test_device_type_file_with_interfaces(self):
         text = ('manufacturer: Acme\nmodel: Switch 96\nslug: switch-96\nu_height: 2\ninterfaces:\n'
                 '  - {name: port1, type: 1000base-t}\n  - {name: port2, type: 1000base-t}\n')
-        url = self.page('import_new') + '?type=dcim.devicetype'
+        url = self.page('import_new')
         for state in ('new', 'same'):
-            shown = self.client.post(url, {'file': SimpleUploadedFile('a.yaml', text.encode())}, follow=True).context
+            shown = self.client.post(url, {
+                'file': SimpleUploadedFile('a.yaml', text.encode()), 'type': 'dcim.devicetype'}, follow=True).context
             import_ = Import.objects.latest('pk')
             self.assertEqual(shown['type'], 'dcim.devicetype')
             columns = self.client.post(self.page('import_file', import_), {
@@ -419,6 +529,15 @@ class PermissionTest(ImportTestCase):
         self.import_rows(import_)
         self.assertEqual(
             list(Device.objects.values_list('name', 'interface_count', 'console_port_count')), [('sw-1', 2, 1)])
+
+    def test_new_manufacturer_needs_permission(self):
+        self.log_in_limited(
+            (Import, ['add', 'view'], None), (Device, ['add', 'view'], None), (DeviceType, ['add', 'view'], None),
+            (Site, ['view'], None), (Manufacturer, ['view'], None), (DeviceRole, ['view'], None))
+        import_, page = self.check(['hub-1', 'Birch Hall', 'Newco', 'Hub 9', 'Access', 'active', None, None])
+        page = self.fix(import_, 'add', page.context['groups'][0]['key'], **{
+            'data-manufacturer': 'Newco', 'data-model': 'Hub 9', 'data-u_height': '0'})
+        self.assertContains(page, 'You do not have permission to add this manufacturer.')
 
     def test_limited_user(self):
         admin_import, _page = self.check(['sw-9', 'Birch Hall', 'Acme', 'Switch 24', 'Access', 'active', None, None])

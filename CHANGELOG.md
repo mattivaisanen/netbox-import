@@ -1,5 +1,44 @@
 # Changelog
 
+## 0.2.0 (2026-12-29)
+
+New:
+
+- The plugin includes the NetBox device type library. Missing device types that it
+  has are confirmed in one list and added with their ports. Others can be found
+  with a search. No internet access is needed.
+- The rows on Check Rows can be searched, and filtered by values such as site,
+  role and status. The filter is kept when a row is edited or a problem is
+  corrected.
+- **Show Rows** is available for every problem, also when it affects only a few
+  rows.
+- Check Rows has a **Skip Row** button on every row, next to the pencil. Skipped
+  rows are gray and have **Include Row** instead.
+- Columns that do not fit a NetBox field are added to Comments, with the column
+  name before each value. You can change this for each column. Columns that only
+  number the rows are not imported.
+
+Changed:
+
+- New Import asks for the object type first. The Excel template uses the same
+  selection.
+- Match Columns shows the object type, with a link to change it.
+- Interfaces of devices and of virtual machines have different names in the list
+  of object types.
+
+Fixed:
+
+- The list of NetBox fields on Match Columns is no longer cut off at the end of
+  the table.
+- Lists of devices with few columns are no longer suggested as virtual machines.
+- Add Device Type is also available when rows have no device type, when the file
+  has no such column, and when the name has several words and no number.
+- Many new device types can be added together when their manufacturer is new too.
+- A similar device type is no longer selected in advance when only a letter differs,
+  because it is usually another model.
+- A message is shown when a new device type needs a manufacturer that you do not
+  have permission to add.
+
 ## 0.1.1 (2026-12-29)
 
 Fixed:

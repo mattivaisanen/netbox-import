@@ -19,6 +19,9 @@ How the plugin works and why, for anyone changing it.
 6. `groups.py` turns the errors into groups of equal problems. `bulk.py` puts long
    lists of suggestions and missing objects behind one button.
 
+The filter above the rows is in `rowfilter.py`. It compares the stored previews,
+which the page shows. The search also looks at the cells of the file.
+
 ## A check is a rehearsal
 
 A check saves every row as an import would and rolls everything back. A row that
@@ -66,6 +69,20 @@ and ports, and a user whose permissions have conditions.
 A fix answers a group of problems. The list on the import is applied to the
 rows at every check (`fixes.py`), so each fix can be taken back alone. New
 objects are fixes too and are created with the import (`additions.py`).
+
+## Device type library
+
+`device_type_library.zip` is a packed copy of the NetBox device type library
+(public domain, CC0), without its pictures. It is part of the plugin, so servers
+without internet access can use it and no data leaves NetBox. `library.py` matches
+and searches it. A definition is read only when its device type is added.
+
+Update it before a release:
+
+```bash
+git clone --depth 1 https://github.com/netbox-community/devicetype-library
+python scripts/build_library.py devicetype-library
+```
 
 ## Undo
 

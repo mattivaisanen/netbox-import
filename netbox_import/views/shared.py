@@ -1,4 +1,6 @@
 """What the pages of an import have in common."""
+from urllib.parse import urlsplit
+
 from django.contrib import messages
 from django.core.exceptions import BadRequest
 from django.http import Http404
@@ -36,7 +38,20 @@ class StepMixin(ConditionalLoginRequiredMixin):
             import_ = self.get_import(request, kwargs['pk'])
             if import_.is_busy:
                 return redirect('plugins:netbox_import:import_check', pk=import_.pk)
-        return super().dispatch(request, *args, **kwargs)
+        response = super().dispatch(request, *args, **kwargs)
+        if 'pk' in kwargs and 300 <= response.status_code < 400:
+            response['Location'] = keep_filter(request, kwargs['pk'], response['Location'])
+        return response
+
+
+def keep_filter(request, pk, url):
+    """
+    The address of Check Rows with the filter that was on when the user left the
+    page. So a corrected row leads back to the same list.
+    """
+    page = reverse('plugins:netbox_import:import_check', args=[pk])
+    before = urlsplit(request.headers.get('Referer', ''))
+    return f'{page}?{before.query}' if url == page and before.path == page and before.query else url
 
 
 def steps(import_, current):

@@ -1,12 +1,46 @@
 // Small helpers for the pages of an import. Everything also works through htmx after a part of the page is replaced.
 (() => {
-  // Step 1: a dropped or selected file is read at once.
+  // Step 1: one object type for every way to add a file. Without it, what was added waits until a type is selected.
+  const type = document.querySelector('[data-nbi-type]');
+  let waiting = null;
+  const hasType = retry => {
+    if (type.value) return true;
+    waiting = retry;
+    document.querySelector('[data-nbi-type-missing]').hidden = false;
+    type.closest('.card').scrollIntoView({block: 'center'});
+    (type.tomselect || type).focus();
+    return false;
+  };
+  if (type) {
+    const forms = document.querySelectorAll('[data-nbi-needs-type]');
+    const copy = () => { for (const form of forms) form.elements.type.value = type.value; };
+    type.addEventListener('change', () => {
+      copy();
+      if (!type.value) return;
+      document.querySelector('[data-nbi-type-missing]').hidden = true;
+      const retry = waiting;
+      waiting = null;
+      if (retry) retry();
+    });
+    for (const form of forms) {
+      form.addEventListener('submit', event => {
+        if (hasType(() => form.requestSubmit(event.submitter))) return;
+        event.preventDefault();
+        event.stopPropagation();
+      });
+    }
+    copy();
+  }
+
+  // A dropped or selected file is read at once.
   const drop = document.querySelector('.nbi-drop');
   if (drop) {
     const input = drop.querySelector('input[type=file]');
     const form = input.form;
     const send = () => {
       if (!input.files.length) return;
+      drop.querySelector('[data-nbi-file-name]').textContent = input.files[0].name;
+      if (!hasType(send)) return;
       drop.querySelector('[data-nbi-idle]').hidden = true;
       drop.querySelector('[data-nbi-reading]').hidden = false;
       form.submit();
@@ -41,9 +75,10 @@
   if (columns) {
     columns.addEventListener('change', event => {
       const row = event.target.closest('tr');
-      const used = Boolean(event.target.value);
+      const value = event.target.value;
+      const state = value === 'comments' ? 'comments' : value ? 'matched' : 'ignored';
       for (const badge of row.querySelectorAll('[data-nbi-state]')) {
-        badge.hidden = badge.dataset.nbiState !== (used ? 'matched' : 'ignored');
+        badge.hidden = badge.dataset.nbiState !== state;
       }
       update();
     });
@@ -80,6 +115,31 @@
       button.setAttribute('aria-busy', 'true');
     }, 300);
   });
+  // After Skip Row, the list stays where it was, so that the next row is under the pointer.
+  // A row that leaves the list, such as from Problems, gives its place to the row below it.
+  const STAY = 'netbox-import-stay';
+  document.addEventListener('submit', event => {
+    if (!event.target.matches('[data-nbi-stay]')) return;
+    const row = event.target.closest('tr');
+    sessionStorage.setItem(STAY, JSON.stringify({
+      path: window.location.pathname, action: event.target.getAttribute('action').split('?')[0],
+      index: row.sectionRowIndex, top: row.getBoundingClientRect().top,
+    }));
+  });
+  const stay = JSON.parse(sessionStorage.getItem(STAY) || 'null');
+  sessionStorage.removeItem(STAY);
+  if (stay && stay.path === window.location.pathname) {
+    // After the browser has moved to the part of the page that the address names.
+    window.addEventListener('load', () => setTimeout(() => {
+      const forms = [...document.querySelectorAll('[data-nbi-stay]')];
+      const same = forms.find(form => form.getAttribute('action').split('?')[0] === stay.action);
+      const rows = document.querySelectorAll('#nbi-rows tbody tr');
+      const row = same ? same.closest('tr') : rows[Math.min(stay.index, rows.length - 1)];
+      window.scrollBy({ top: row.getBoundingClientRect().top - stay.top, behavior: 'instant' });
+      row.querySelector('[data-nbi-stay] button')?.focus({ preventScroll: true });
+    }));
+  }
+
   // Back from the next page: show the page as it was before the click.
   window.addEventListener('pageshow', event => { if (event.persisted) window.location.reload(); });
 })();

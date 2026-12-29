@@ -185,7 +185,9 @@ class RowBuilder:
                 record[name] = ','.join(dict.fromkeys(item for item in changed if item))
                 continue
             data.scopes[name] = scope_of(name, record)
-            record.update(self.fixes.for_value(name, text, data.scopes[name]) or {name: text})
+            # A fix for the manufacturer may have changed the scope since the device type was looked at.
+            record.update(self.fixes.for_value(name, text, data.scopes[name])
+                          or self.fixes.for_value(name, text, scope_of(name, data.original)) or {name: text})
 
     def _finish(self, data):
         record = data.record

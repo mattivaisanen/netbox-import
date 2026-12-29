@@ -4,10 +4,13 @@
   <form method="post" action="{% url 'plugins:netbox_import:import_fix' pk=import.pk %}" id="nbi-suggestions" data-nbi-once>{% csrf_token %}</form>
   <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
     <div class="nbi-grow">
-      <div><i class="mdi mdi-alert text-danger me-1" aria-hidden="true"></i><strong>{% blocktrans count counter=suggested|length %}{{ counter }} value has a suggested correction{% plural %}{{ counter }} values have a suggested correction{% endblocktrans %}</strong></div>
+      <div><i class="mdi mdi-alert text-danger me-1" aria-hidden="true"></i><strong>{{ suggested_title }}</strong></div>
       <div class="text-secondary">{% trans "Check the list, and clear the suggestions that are not correct." %}</div>
     </div>
-    <button type="submit" form="nbi-suggestions" name="action" value="suggestions" class="btn btn-outline-primary">{% trans "Apply Selected Corrections" %}</button>
+    <div class="btn-list">
+      <a class="btn btn-outline-primary" href="?problem=suggested#nbi-rows">{% trans "Show Rows" %}</a>
+      <button type="submit" form="nbi-suggestions" name="action" value="suggestions" class="btn btn-outline-primary">{% trans "Apply Selected Corrections" %}</button>
+    </div>
   </div>
   <div class="nbi-list table-responsive mt-2">
     <table class="table table-sm nbi-table mb-0">

@@ -25,6 +25,7 @@
   <h2 class="card-header"><span>{% trans "Problems" %} <span class="badge text-bg-{% if has_problems %}red{% else %}secondary{% endif %} ms-1">{{ group_count }}</span></span></h2>
   <div class="list-group list-group-flush">
     {% if suggested %}{% include 'netbox_import/inc/suggestions.html' %}{% endif %}
+    {% if in_library %}{% include 'netbox_import/inc/in_library.html' %}{% endif %}
     {% for item in missing %}{% include 'netbox_import/inc/missing.html' %}{% endfor %}
     {% for group in groups %}{% include 'netbox_import/inc/problem.html' %}{% endfor %}
     {% if single_count > groups|length %}
@@ -88,13 +89,38 @@
   <div class="card-header py-0">
     <ul class="nav nav-tabs card-header-tabs nbi-steps m-0">
       {% for label, name, count, color in tabs %}
-        <li class="nav-item"><a class="nav-link{% if name == state and not shown_group %} active{% endif %}" href="?state={{ name }}#nbi-rows"{% if name == state and not shown_group %} aria-current="page"{% endif %}>{{ label }} <span class="badge text-bg-{{ color }} ms-1">{{ count }}</span></a></li>
+        <li class="nav-item"><a class="nav-link{% if name == state %} active{% endif %}" href="{% querystring state=name page=None %}#nbi-rows"{% if name == state %} aria-current="page"{% endif %}>{{ label }} <span class="badge text-bg-{{ color }} ms-1">{{ count }}</span></a></li>
       {% endfor %}
     </ul>
   </div>
-  {% if shown_group %}
+  {% if filters or search or page.paginator.count > 1 %}
+    <form method="get" action="#nbi-rows" class="card-body border-bottom" role="search" aria-label="{% trans "Filter rows" %}">
+      {% if state %}<input type="hidden" name="state" value="{{ state }}">{% endif %}
+      {% if shown_problem %}<input type="hidden" name="problem" value="{{ request.GET.problem }}">{% endif %}
+      {% if request.GET.all %}<input type="hidden" name="all" value="1">{% endif %}
+      <div class="nbi-filter">
+        <div class="nbi-filter-search">
+          <label class="form-label" for="filter-search">{% trans "Search" %}</label>
+          <input id="filter-search" type="search" name="q" class="form-control" value="{{ search }}" placeholder="{% trans "Row number or any value" %}">
+        </div>
+        {% for item in filters %}
+          <div>
+            <label class="form-label" for="{{ item.id }}">{{ item.label }}</label>
+            <select id="{{ item.id }}" name="{{ item.name }}" class="form-select">
+              {% for value, label in item.options %}<option value="{{ value }}"{% if value == item.value %} selected{% endif %}>{{ label|truncatechars:60 }}</option>{% endfor %}
+            </select>
+          </div>
+        {% endfor %}
+        <div class="btn-list flex-nowrap">
+          <button type="submit" class="btn btn-primary nbi-beside">{% trans "Filter" %}</button>
+          <a class="btn btn-outline-secondary nbi-beside d-inline-flex align-items-center" href="?state={{ state|urlencode }}{% if shown_problem %}&amp;problem={{ request.GET.problem|urlencode }}{% endif %}#nbi-rows">{% trans "Clear" %}</a>
+        </div>
+      </div>
+    </form>
+  {% endif %}
+  {% if shown_problem %}
     <div class="card-body border-bottom d-flex flex-wrap justify-content-between align-items-center gap-2">
-      <div>{% trans "Rows with this problem:" %} <strong>{{ shown_group.title }}</strong></div>
+      <div>{% trans "Rows with this problem:" %} <strong>{{ shown_problem }}</strong></div>
       <a class="btn btn-sm btn-ghost-primary" href="?state=#nbi-rows">{% trans "Show All Rows" %}</a>
     </div>
   {% endif %}
@@ -107,7 +133,7 @@
       </tr></thead>
       <tbody>
         {% for item in rows %}
-          <tr>
+          <tr{% if item.is_skipped %} class="nbi-skipped"{% endif %}>
             <td class="text-secondary">{{ item.row.number }}</td>
             <td><span class="badge text-bg-{{ item.row.get_state_color }}">{{ item.row.get_state_display }}</span></td>
             {% for cell in item.cells %}
@@ -118,12 +144,19 @@
                 {% if cell.remark %}<div class="small {% if cell.attention %}text-orange{% else %}text-secondary{% endif %}">{{ cell.remark }}</div>{% endif %}
               </td>
             {% endfor %}
-            <td class="text-end">
+            <td class="text-end text-nowrap">
+              {% if item.can_skip or item.can_include %}
+                <form method="post" action="{% url 'plugins:netbox_import:import_row' pk=import.pk number=item.row.number %}" class="d-inline" data-nbi-once data-nbi-stay>
+                  {% csrf_token %}
+                  {% if item.can_include %}<button type="submit" name="action" value="use" class="btn btn-sm btn-outline-primary" aria-label="{% blocktrans with number=item.row.number %}Include row {{ number }}{% endblocktrans %}">{% trans "Include Row" %}</button>
+                  {% else %}<button type="submit" name="action" value="skip" class="btn btn-sm btn-outline-primary" aria-label="{% blocktrans with number=item.row.number %}Skip row {{ number }}{% endblocktrans %}">{% trans "Skip Row" %}</button>{% endif %}
+                </form>
+              {% endif %}
               {% if item.can_edit %}<a class="btn btn-sm btn-ghost-primary" aria-label="{% blocktrans with number=item.row.number %}Edit row {{ number }}{% endblocktrans %}" href="{% url 'plugins:netbox_import:import_row' pk=import.pk number=item.row.number %}" hx-get="{% url 'plugins:netbox_import:import_row' pk=import.pk number=item.row.number %}" hx-target="#htmx-modal-content" data-bs-toggle="modal" data-bs-target="#htmx-modal"><i class="mdi mdi-pencil" aria-hidden="true"></i></a>{% endif %}
             </td>
           </tr>
         {% empty %}
-          <tr><td class="text-secondary" colspan="{{ columns|length|add:3 }}">{% trans "None" %}</td></tr>
+          <tr><td class="text-secondary" colspan="{{ columns|length|add:3 }}">{% if is_filtered or shown_problem %}{% trans "No rows match the filter." %} <a href="?state=#nbi-rows">{% trans "Show All Rows" %}</a>{% else %}{% trans "None" %}{% endif %}</td></tr>
         {% endfor %}
       </tbody>
     </table>
