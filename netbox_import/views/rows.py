@@ -47,7 +47,7 @@ class CheckView(StepMixin, View):
         result = import_.check_result
         solved = {fix['key'] for fix in import_.fixes if fix['key']} if not import_.is_checked else set()
         found = [group for group in result.get('groups', []) if group['key'] not in solved]
-        suggested, missing, single = bulk.split(found, import_type, request.user)
+        suggested, in_library, missing, single = bulk.split(found, import_type, request.user)
         shown = single if request.GET.get('all') else single[:MAX_GROUPS]
         groups = [describe(group, import_type, request.user) for group in shown]
         for group in groups:
@@ -59,7 +59,7 @@ class CheckView(StepMixin, View):
 
         state = request.GET.get('state', '')
         problem, keys, field = find_problem(
-            request.GET.get('problem', ''), found, suggested, missing, import_type, request.user)
+            request.GET.get('problem', ''), found, suggested, in_library, missing, import_type, request.user)
         row_filter = RowFilter(import_, import_type, request.GET, keys)
         page = Paginator(row_filter.rows(import_, state), ROWS_PER_PAGE).get_page(request.GET.get('page'))
         names = {name for row in page for name in row.preview}
@@ -84,9 +84,11 @@ class CheckView(StepMixin, View):
         return {
             'import': import_, 'subtitle': subtitle(import_), 'steps': steps(import_, 3), 'type': import_type,
             'groups': groups, 'single_count': len(single), 'has_problems': bool(found),
-            'group_count': len(single) + len(suggested) + len(missing),
+            'group_count': len(single) + len(suggested) + len(in_library) + len(missing),
             'suggested': [bulk.describe_suggestion(group, import_type) for group in suggested],
             'suggested_title': bulk.suggestions_title(len(suggested)),
+            'library_title': bulk.library_title(len(in_library)),
+            'in_library': [bulk.describe_in_library(group) for group in in_library],
             'missing': [bulk.describe_missing(name, items, import_type) for name, items in missing.items()],
             'fixes': bulk.bundles(import_.fixes),
             'notes': describe_notes(import_, import_type),
@@ -104,14 +106,17 @@ class CheckView(StepMixin, View):
         }
 
 
-def find_problem(name, found, suggested, missing, import_type, user):
+def find_problem(name, found, suggested, in_library, missing, import_type, user):
     """
     (title, keys, field) of the problem in the address. It is one group, the
-    list of suggestions, or a list of missing objects such as missing-rack.
+    list of suggestions, the list of device types in the library, or a list
+    of missing objects such as missing-rack.
     Without a problem, or when it has been solved, all three are None.
     """
     if name == 'suggested' and suggested:
         return bulk.suggestions_title(len(suggested)), {group['key'] for group in suggested}, None
+    if name == 'library' and in_library:
+        return bulk.library_title(len(in_library)), {group['key'] for group in in_library}, 'device_type'
     field = name.removeprefix('missing-')
     if field != name and field in missing:
         title = bulk.describe_missing(field, missing[field], import_type)['title']

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "netbox-import"
-version = "0.1.1"
+version = "0.2.0"
 description = "Import devices, virtual machines, IP addresses and more into NetBox from Excel and CSV files."
 requires-python = ">=3.12"
 license = "Apache-2.0"
@@ -24,7 +24,7 @@ Changelog = "https://github.com/mattivaisanen/netbox-import/blob/main/CHANGELOG.
 include = ["netbox_import*"]
 
 [tool.setuptools.package-data]
-netbox_import = ["templates/netbox_import/**/*.html", "static/netbox_import/*"]
+netbox_import = ["templates/netbox_import/**/*.html", "static/netbox_import/*", "device_type_library.zip"]
 
 [tool.ruff]
 line-length = 120

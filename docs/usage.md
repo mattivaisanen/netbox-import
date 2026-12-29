@@ -75,11 +75,13 @@ affects.
 
 Values with a suggested correction are in one list at the top. Clear the
 suggestions that are not correct, and apply the others together. To answer one
-of them differently, select **Other Options**. A similar name with another number,
-such as another model, is not in the list. It is always confirmed separately.
+of them differently, select **Other Options**. A similar name with another number
+is not in the list. It is always confirmed separately. The same applies to device
+types with a similar but not identical name, because they are usually other models.
 
 | Problem | Options |
 | --- | --- |
+| Device types do not exist, but are in the device type library | Add the selected device types |
 | An object does not exist in NetBox | Use a similar object, add it, select another, or leave the field blank |
 | Many locations or racks do not exist | Add all of them, or leave the field blank |
 | A column contains other text, such as a remark in the IP address column | Move the text to Comments, or remove it |
@@ -126,8 +128,25 @@ used, unless you match them yourself.
 ### New device types
 
 Devices get their ports from the device type when they are created. Ports that
-are added to a device type later are not added to existing devices. To include
-the ports, paste or upload a device type definition (YAML).
+are added to a device type later are not added to existing devices.
+
+The plugin includes the [NetBox device type
+library](https://github.com/netbox-community/devicetype-library). Missing device
+types are compared with it by model and part number:
+
+- If the library has the device type, confirm it with **Add From Library**. Several
+  device types are shown in one list and added together.
+- If there is no match, select **Add Device Type** and search the library by a part
+  of the manufacturer, model or part number.
+- If the library does not have it, enter the device type in the form below the
+  search. To include the ports, paste or upload a definition (YAML).
+
+Device types from the library are added with their interfaces and other ports. If
+NetBox already has the manufacturer, its name in NetBox is used. Module bay types
+that do not exist in NetBox are left out. Pictures are not included. The library is
+updated with new versions of the plugin, and the search shows its date.
+
+If the file has no device type for some rows, you can also add one for all of them.
 
 You can also import device types from a YAML or JSON file, including their
 interfaces and other components. Components are created for new device types only.

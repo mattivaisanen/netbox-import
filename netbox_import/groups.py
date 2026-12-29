@@ -14,8 +14,9 @@ from django.utils.translation import ngettext
 
 from dcim.models import DeviceType
 
-from . import values
+from . import values, words
 from .additions import can_add
+from .library import get_library, same_maker
 
 #: Most existing names compared for a suggestion.
 MAX_CANDIDATES = 20000
@@ -42,6 +43,10 @@ class Groups:
                 'scope': list(problem.scope), 'message': problem.message, 'details': problem.details,
                 'rows': 0, 'numbers': [], 'suggestions': self._suggest(problem),
             }
+            if problem.kind == 'missing' and problem.field == 'device_type' and not is_same_type(group):
+                maker = (problem.details.get('record') or {}).get('manufacturer', '')
+                if entry := get_library().match(problem.details.get('current') or problem.value, maker):
+                    group['details']['library'] = {'slug': entry.slug, 'name': str(entry)}
         group['rows'] += 1
         if problem.kind == 'remark':
             texts = group['details'].setdefault('texts', [])
@@ -83,6 +88,29 @@ class Groups:
             return None
         return default if default in dict(info.choices) else None
 
+    @staticmethod
+    def _same_type_first(queryset, problem, suggestions):
+        """
+        Mark and put first the device type that the file means. "C100-24T" and
+        "C100-24P" look alike but are different models.
+        """
+        value = problem.details.get('current') or problem.value
+        maker = (problem.details.get('record') or {}).get('manufacturer', '')
+        entry = get_library().match(value, maker)
+        if entry:
+            # NetBox can have it under its model when the file uses the part number.
+            for model, name in queryset.filter(model=entry.model).values_list('model', 'manufacturer__name'):
+                if same_maker(name, entry.manufacturer):
+                    return [{'label': model, 'to': {'manufacturer': name, 'device_type': model}, 'is_same': True}]
+        key = words.model_key(value)
+        for index, item in enumerate(suggestions):
+            names = (item['label'], f'{maker} {item["label"]}', f'{item["to"]["manufacturer"]} {item["label"]}')
+            is_own = not maker or same_maker(maker, item['to']['manufacturer'])
+            if key in map(words.model_key, names) and (is_own or not entry):
+                item['is_same'] = True
+                return [item, *suggestions[:index], *suggestions[index + 1:]]
+        return suggestions
+
     def _suggest_objects(self, info, problem):
         queryset = info.model.objects.all()
         if hasattr(queryset, 'restrict'):
@@ -96,8 +124,9 @@ class Groups:
             full = {f'{maker} {model}': model for model, maker in found.items()}
             for text in values.alike(problem.value, full):
                 wanted.setdefault(full[text], text)
-            return [{'label': model, 'to': {'manufacturer': found[model], 'device_type': model}}
-                    for model in list(wanted)[:values.MAX_SUGGESTIONS]]
+            suggestions = [{'label': model, 'to': {'manufacturer': found[model], 'device_type': model}}
+                           for model in list(wanted)[:values.MAX_SUGGESTIONS]]
+            return self._same_type_first(queryset, problem, suggestions)
         for other, text in (problem.details.get('record') or {}).items():
             # Only racks of the same site, only locations of the same site.
             if text and other in ('site', 'device', 'virtual_machine') and \
@@ -109,6 +138,11 @@ class Groups:
         for text, lookup in queryset.values_list(label, info.lookup)[:MAX_CANDIDATES]:
             names.setdefault(str(text), str(lookup))
         return [{'label': text, 'to': {info.name: names[text]}} for text in values.alike(problem.value, names)]
+
+
+def is_same_type(group):
+    """True when the first suggestion is the device type that the file means, not only one with a similar name."""
+    return bool(group['suggestions']) and group['suggestions'][0].get('is_same', False)
 
 
 def describe(group, import_type, user):
@@ -146,6 +180,11 @@ def describe(group, import_type, user):
             maker = details.get('record', {}).get('manufacturer')
             shown['text'] += ' ' + (_('Manufacturer: {name}.').format(name=maker) if maker
                                     else _('The manufacturer is missing.'))
+            if shown['can_add']:
+                shown['library'] = details.get('library')
+                shown['text'] += ' ' + (
+                    _('In the device type library: {name}.').format(name=shown['library']['name']) if shown['library']
+                    else _('Select Add Device Type to search the device type library.'))
         shown['can_blank'] = not info.required and not suggestion
         shown['can_move'] = shown['can_blank'] and info.kind == 'object' and 'comments' in import_type.fields
         shown.update(can_select=True, add_label=str(name).title(), can_edit=False, can_skip=False)
@@ -162,6 +201,8 @@ def describe(group, import_type, user):
         # A name or an address is different in every row.
         same = info is not None and info.kind in ('object', 'choice', 'boolean', 'integer', 'decimal')
         shown.update(can_set=same, suggestions=[], can_edit=count == 1 and not same)
+        if group['field'] == 'device_type':
+            shown.update(can_add=can_add(user, info.model), add_label=str(info.model._meta.verbose_name).title())
         if group['suggestions']:
             shown['initial'] = group['suggestions'][0]['to'][group['field']]
     elif kind == 'duplicate':

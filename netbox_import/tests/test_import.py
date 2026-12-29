@@ -212,6 +212,45 @@ class FlowTest(ImportTestCase):
         self.import_rows(import_)
         self.assertEqual(Device.objects.get().device_type.manufacturer.name, 'Newco')
 
+    def test_device_types_from_the_library(self):
+        """Models of the library are added together. The manufacturer keeps the name that it has in NetBox."""
+        Manufacturer.objects.create(name='Cisco Systems', slug='cisco-systems')
+        DeviceType.objects.create(manufacturer=Manufacturer.objects.get(name='Acme'), model='C9300-24P', slug='c9300')
+        import_, page = self.check(
+            ['sw-1', 'Birch Hall', 'Cisco Systems', 'C9300-24T', 'Access', 'active', None, None],
+            ['sw-2', 'Birch Hall', 'Juniper Networks', 'ex4300 48t', 'Access', 'active', None, None])
+        found = page.context['in_library']
+        self.assertEqual({item['name'] for item in found}, {'Cisco Catalyst 9300-24T', 'Juniper EX4300-48T'})
+        self.assertEqual(page.context['suggested'], [])
+        page = self.fix(import_, 'libraries', use=[item['key'] for item in found])
+        self.assertEqual(page.context['group_count'], 0)
+        self.assertFalse(DeviceType.objects.filter(model='EX4300-48T').exists())
+        self.import_rows(import_)
+        self.assertEqual(
+            set(Device.objects.values_list('name', 'device_type__manufacturer__name', 'device_type__model')),
+            {('sw-1', 'Cisco Systems', 'Catalyst 9300-24T'), ('sw-2', 'Juniper', 'EX4300-48T')})
+        self.assertGreater(Device.objects.get(name='sw-2').interfaces.count(), 48)
+
+    def test_search_library_for_rows_without_a_device_type(self):
+        import_, page = self.check(
+            ['sw-1', 'Birch Hall', 'Access', 'active'], headers=['Name', 'Site', 'Role', 'Status'],
+            label='dcim.device')
+        group, = page.context['groups']
+        self.assertTrue(group['can_add'])
+        found = self.client.get(self.page('import_panel', import_), {
+            'key': group['key'], 'action': 'add', 'q': 'juniper 4300-48t'}).context['found']
+        self.fix(import_, f'library:{found[0].slug}', group['key'])
+        self.import_rows(import_)
+        self.assertEqual(Device.objects.get().device_type.model, 'EX4300-48T')
+
+    def test_many_new_device_types_of_a_new_manufacturer(self):
+        import_, page = self.check(*(
+            [f'hub-{number}', 'Birch Hall', 'Newco', f'Z{number}Q', 'Access', 'active', None, None]
+            for number in range(20)))
+        self.assertEqual([item['count'] for item in page.context['missing']], [20])
+        page = self.fix(import_, 'addall:device_type')
+        self.assertEqual(page.context['group_count'], 0)
+
     def test_address_of_another_device_is_not_moved(self):
         owner = self.device('owner')
         interface = Interface.objects.create(device=owner, name='eth0', type='other')
@@ -227,7 +266,7 @@ class FlowTest(ImportTestCase):
         import_, page = self.check(
             ['sw-1', 'Birch Hall', 'Acme', 'Switch 24', 'Access', 'active', None, None, 'AB177'],
             ['sw-2', 'Pine Yard', 'Acme', 'Switch 24', 'Access', 'active', None, None, 'AB177'],
-            ['sw-3', 'Pine Yard', 'Acme', 'Switch 24', 'Access', 'planned', None, None, None],
+            ['sw-3', 'Pine Yard', 'Acme', 'Switch 24', 'Access', 'planned', None, 'Near the door', None],
             ['sw-4', 'Pine Yard', 'Acme', 'Switch 24', None, 'active', None, None, None],
             headers=[*HEADERS, 'Serial'])
         url = self.page('import_check', import_)
@@ -243,6 +282,7 @@ class FlowTest(ImportTestCase):
         self.assertEqual(numbers(problem=keys['duplicate'], q='pine'), [3])
         self.assertEqual(numbers(q='SW-3'), [4])
         self.assertEqual(numbers(q='5'), [5])
+        self.assertEqual(numbers(q='near the'), [4])  # Comments have no column in the list
         self.assertEqual(numbers(**{'field-site': 'Pine Yard', 'field-status': 'Active'}), [3, 5])
         self.assertEqual(numbers(**{'field-role': 'null'}), [5])
         self.assertEqual(numbers(state='new', **{'field-site': 'Pine Yard'}), [4])
@@ -489,6 +529,15 @@ class PermissionTest(ImportTestCase):
         self.import_rows(import_)
         self.assertEqual(
             list(Device.objects.values_list('name', 'interface_count', 'console_port_count')), [('sw-1', 2, 1)])
+
+    def test_new_manufacturer_needs_permission(self):
+        self.log_in_limited(
+            (Import, ['add', 'view'], None), (Device, ['add', 'view'], None), (DeviceType, ['add', 'view'], None),
+            (Site, ['view'], None), (Manufacturer, ['view'], None), (DeviceRole, ['view'], None))
+        import_, page = self.check(['hub-1', 'Birch Hall', 'Newco', 'Hub 9', 'Access', 'active', None, None])
+        page = self.fix(import_, 'add', page.context['groups'][0]['key'], **{
+            'data-manufacturer': 'Newco', 'data-model': 'Hub 9', 'data-u_height': '0'})
+        self.assertContains(page, 'You do not have permission to add this manufacturer.')
 
     def test_limited_user(self):
         admin_import, _page = self.check(['sw-9', 'Birch Hall', 'Acme', 'Switch 24', 'Access', 'active', None, None])

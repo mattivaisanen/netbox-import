@@ -25,6 +25,7 @@
   <h2 class="card-header"><span>{% trans "Problems" %} <span class="badge text-bg-{% if has_problems %}red{% else %}secondary{% endif %} ms-1">{{ group_count }}</span></span></h2>
   <div class="list-group list-group-flush">
     {% if suggested %}{% include 'netbox_import/inc/suggestions.html' %}{% endif %}
+    {% if in_library %}{% include 'netbox_import/inc/in_library.html' %}{% endif %}
     {% for item in missing %}{% include 'netbox_import/inc/missing.html' %}{% endfor %}
     {% for group in groups %}{% include 'netbox_import/inc/problem.html' %}{% endfor %}
     {% if single_count > groups|length %}

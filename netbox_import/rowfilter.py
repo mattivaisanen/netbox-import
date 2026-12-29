@@ -19,7 +19,8 @@ STATES = {
 
 class RowFilter:
     """
-    What the user searches for, applied to the values that the list shows.
+    What the user searches for, applied to the values that the list shows. The
+    search field also looks at the cells of the file.
 
     An import has a few thousand rows at most, and all of them are needed for
     the lists of values, so they are compared here and not in the database.
@@ -33,21 +34,24 @@ class RowFilter:
         self.type = import_type
         self.values = {}
         self.found = []  # [(pk, state)]
-        for pk, number, state, preview, problems in import_.rows.values_list(
-                'pk', 'number', 'state', 'preview', 'problems'):
+        for pk, number, state, preview, problems, cells in import_.rows.values_list(
+                'pk', 'number', 'state', 'preview', 'problems', 'values'):
             for name in import_type.fields:
                 self.values.setdefault(name, set()).add(_text(preview, name))
             if keys is not None and not any(item['key'] in keys for item in problems):
                 continue
-            if self._matches(number, preview):
+            if self._matches(number, preview, cells):
                 self.found.append((pk, state))
 
-    def _matches(self, number, preview):
+    def _matches(self, number, preview, cells):
         if any(_text(preview, name) != ('' if value == BLANK else value) for name, value in self.selected.items()):
             return False
         if not self.search or self.search == str(number):
             return True
         wanted = self.search.casefold()
+        # The cells of the file include what the list has no column for, such as Comments.
+        if any(wanted in str(cell or '').casefold() for cell in cells):
+            return True
         # The previous value of a changed field is on the page too.
         return any(wanted in str(shown.get(part) or '').casefold()
                    for shown in preview.values() for part in ('text', 'old'))

@@ -108,3 +108,8 @@ def simplify(text):
     """
     text = unicodedata.normalize('NFKD', str(text).casefold())
     return ''.join(c for c in text if c.isalnum())
+
+
+def model_key(text):
+    """A model or part number for comparing. A plus sign makes it another model."""
+    return simplify(str(text).replace('+', 'plus'))

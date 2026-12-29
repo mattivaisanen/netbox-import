@@ -1,0 +1,38 @@
+{% load i18n %}
+{% comment %}Missing device types that the library has. Each can be left out, or answered in another way below its line.{% endcomment %}
+<div class="list-group-item">
+  <form method="post" action="{% url 'plugins:netbox_import:import_fix' pk=import.pk %}" id="nbi-library" data-nbi-once>{% csrf_token %}</form>
+  <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+    <div class="nbi-grow">
+      <div><i class="mdi mdi-alert text-danger me-1" aria-hidden="true"></i><strong>{{ library_title }}</strong></div>
+      <div class="text-secondary">{% trans "They are added with their interfaces and other ports. Check the list, and clear those that are not correct." %}</div>
+    </div>
+    <div class="btn-list">
+      <a class="btn btn-outline-primary" href="?problem=library#nbi-rows">{% trans "Show Rows" %}</a>
+      <button type="submit" form="nbi-library" name="action" value="libraries" class="btn btn-outline-primary">{% trans "Add Selected Device Types" %}</button>
+    </div>
+  </div>
+  <div class="nbi-list table-responsive mt-2">
+    <table class="table table-sm nbi-table mb-0">
+      <thead><tr>
+        <th scope="col"><span class="visually-hidden">{% trans "Use" %}</span></th><th scope="col">{% trans "Value In File" %}</th>
+        <th scope="col">{% trans "Device Type In Library" %}</th><th scope="col">{% trans "Height" %}</th>
+        <th scope="col">{% trans "Interfaces" %}</th><th scope="col">{% trans "Rows" %}</th>
+        <th scope="col"><span class="visually-hidden">{% trans "Actions" %}</span></th>
+      </tr></thead>
+      <tbody>
+        {% for item in in_library %}
+          <tr>
+            <td><input type="checkbox" class="form-check-input" form="nbi-library" name="use" value="{{ item.key }}" id="add-{{ item.key }}" checked></td>
+            <td class="nbi-cell"><label for="add-{{ item.key }}">{{ item.value }}</label></td>
+            <td class="nbi-cell fw-bold">{{ item.name }}</td>
+            <td>{% if item.entry %}{{ item.entry.u_height }}U{% else %}—{% endif %}</td><td>{{ item.entry.interfaces|default_if_none:"—" }}</td>
+            <td><a href="?problem={{ item.key }}#nbi-rows">{{ item.rows }}</a></td>
+            <td class="text-end"><a class="btn btn-sm btn-ghost-primary" href="{% url 'plugins:netbox_import:import_panel' pk=import.pk %}?key={{ item.key }}&amp;action=other" hx-get="{% url 'plugins:netbox_import:import_panel' pk=import.pk %}?key={{ item.key }}&amp;action=other" hx-target="#panel-library">{% trans "Other Options" %}</a></td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div id="panel-library" data-nbi-panel></div>
+</div>

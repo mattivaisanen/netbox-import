@@ -26,6 +26,8 @@ without reformatting them first.
   common formats.
 - **Creates missing objects**, such as sites, roles, manufacturers and device
   types, as part of the import.
+- **Includes the NetBox device type library.** New device types are found by model
+  or part number and added with their ports. No internet access is needed.
 - **Updates existing objects.** Old and new values are shown first. Blank cells
   do not clear values, and no objects are deleted.
 - **Creates the management interface, IP address and MAC address** of a device or
@@ -53,7 +55,7 @@ sent to other services.
 In NetBox's Python environment:
 
 ```bash
-pip install git+https://github.com/mattivaisanen/netbox-import.git@v0.1.1
+pip install git+https://github.com/mattivaisanen/netbox-import.git@v0.2.0
 ```
 
 Add it to `configuration.py`:

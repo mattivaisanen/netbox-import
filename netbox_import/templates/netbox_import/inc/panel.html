@@ -1,5 +1,6 @@
 {% load i18n %}
 {% comment %}The form to add a missing object, or to select an existing one.{% endcomment %}
+{% if is_device_type and action == 'add' %}{% include 'netbox_import/inc/library.html' %}{% endif %}
 <form method="post" action="{% url 'plugins:netbox_import:import_fix' pk=import.pk %}" enctype="multipart/form-data" class="border rounded p-3 mt-3" data-nbi-once>
   {% csrf_token %}
   <input type="hidden" name="key" value="{{ group.key }}">
@@ -13,6 +14,7 @@
       </div></div>
     </div>
   {% else %}
+    {% if is_device_type %}<div class="mb-3"><strong>{% trans "If the library does not have it, enter it here" %}</strong></div>{% endif %}
     <div class="row g-3">
       {% for input in inputs %}<div class="col-12 col-md-4">{% include 'netbox_import/inc/input.html' %}</div>{% endfor %}
     </div>

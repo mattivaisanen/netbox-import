@@ -1,0 +1,15 @@
+{% load i18n humanize %}
+{% comment %}Search in the device type library. The results are a form of their own, so that Enter searches and adds nothing.{% endcomment %}
+<div class="border rounded p-3 mt-3">
+  <form method="get" action="{% url 'plugins:netbox_import:import_panel' pk=import.pk %}" role="search"
+        hx-get="{% url 'plugins:netbox_import:import_panel' pk=import.pk %}" hx-target="#library-{{ group.key }}" hx-trigger="submit, input changed delay:300ms from:find input[name=q]" hx-sync="this:replace">
+    <input type="hidden" name="key" value="{{ group.key }}"><input type="hidden" name="action" value="add">
+    <label class="form-label" for="search-{{ group.key }}">{% trans "Search the device type library" %}</label>
+    <div class="d-flex gap-2">
+      <input id="search-{{ group.key }}" type="text" name="q" value="{{ query }}" class="form-control" autocomplete="off">
+      <button type="submit" class="btn btn-outline-primary flex-shrink-0">{% trans "Search" %}</button>
+    </div>
+    <div class="form-text">{% blocktrans %}Enter a part of the manufacturer, model or part number.{% endblocktrans %} {% blocktrans with date=library_date count=library_count|intcomma %}The library has {{ count }} device types with their ports (version {{ date }}).{% endblocktrans %}</div>
+  </form>
+  <div id="library-{{ group.key }}" class="mt-2" aria-live="polite">{% include 'netbox_import/inc/library_results.html' %}</div>
+</div>
