@@ -102,6 +102,16 @@
     }
   });
 
+  // The arrow of a row opens all its columns below it.
+  const unfold = (button, isOpen) => {
+    button.setAttribute('aria-expanded', isOpen);
+    button.closest('table').querySelector(`#${button.dataset.nbiDetails}`).hidden = !isOpen;
+  };
+  document.addEventListener('click', event => {
+    const button = event.target.closest('[data-nbi-details]');
+    if (button) unfold(button, button.getAttribute('aria-expanded') !== 'true');
+  });
+
   // One click is enough, also when the server needs a while. Then the button shows that work is under way.
   document.addEventListener('submit', event => {
     const button = event.submitter;
@@ -176,6 +186,11 @@
     document.addEventListener('htmx:afterSettle', event => {
       const fresh = next.firstElementChild;
       if (event.detail.requestConfig?.elt !== refresh || !fresh) return;
+      // Rows that are open stay open.
+      for (const button of content.querySelectorAll('[data-nbi-details][aria-expanded="true"]')) {
+        const same = fresh.querySelector(`[data-nbi-details="${button.dataset.nbiDetails}"]`);
+        if (same) unfold(same, true);
+      }
       if (!waiting) inPlace(() => change(content, fresh));
       for (const select of next.querySelectorAll('select')) select.tomselect?.destroy();
       next.replaceChildren();

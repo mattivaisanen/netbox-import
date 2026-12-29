@@ -19,7 +19,7 @@ from ..groups import describe
 from ..import_types import SCOPES, get_type
 from ..library import get_library, maker_name, same_maker
 from ..masks import SINGLE_HOST, Masks
-from ..rowdata import RowBuilder
+from ..rowdata import RowBuilder, file_columns
 from ..settings import get_number
 from .rows import open_problems, read_filter
 from .shared import StepMixin, check, steps, subtitle, whole_number
@@ -677,10 +677,12 @@ class RowView(StepMixin, View):
             item['is_bad'] = name in bad
             in_use = value or name in bad or name in import_.options['columns'] or info.required
             (shown if in_use else more).append(item)
+        # Columns without a field of their own come first. The values of the others are in the form anyway.
+        columns = sorted(file_columns(import_, import_type, row), key=lambda item: item['has_field'])
         template = 'netbox_import/inc/row.html' if request.htmx else 'netbox_import/row.html'
         return render(request, template, {
             'is_modal': bool(request.htmx), 'import': import_, 'row': row, 'inputs': shown, 'more': more,
-            'subtitle': subtitle(import_),
+            'subtitle': subtitle(import_), 'file_columns': columns,
             'steps': steps(import_, 3), 'is_skipped': row.state == RowStateChoices.SKIPPED,
         })
 
