@@ -36,6 +36,17 @@ def perform(import_, action, request):
         Runner(import_, request, save=action == IMPORT).run()
 
 
+def job_request(request):
+    """
+    The copy of the request that a background job works with. NetBox's copy has
+    no content type. Plugins that read it when an object is saved would work for
+    a small file, but fail for every row of a file that is checked in the background.
+    """
+    copy = copy_safe_request(request, False)
+    copy.content_type = request.content_type
+    return copy
+
+
 def start(import_, action, request):
     """
     Do the work now for a small file, or queue it. Returns True when it is
@@ -54,7 +65,7 @@ def start(import_, action, request):
     clear_progress(import_)
     try:
         job = ImportJob.enqueue(
-            user=request.user, import_id=import_.pk, action=action, request=copy_safe_request(request, False),
+            user=request.user, import_id=import_.pk, action=action, request=job_request(request),
             job_timeout=get_number('job_timeout'),
         )
     except Exception as exc:  # Redis may be down
