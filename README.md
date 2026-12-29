@@ -30,8 +30,8 @@ without reformatting them first.
   or part number and added with their ports. No internet access is needed.
 - **Updates existing objects.** Old and new values are shown first. Blank cells
   do not clear values, and no objects are deleted.
-- **Creates the management interface, IP address and MAC address** of a device or
-  virtual machine from the same row. An address without a mask uses the mask of
+- **Creates the management interface, IP address, DNS name and MAC address** of a
+  device or virtual machine from the same row. An address without a mask uses the mask of
   the matching prefix.
 - **Imports hardware lifecycle dates**, such as the end of support, from a list of
   models or from columns in a list of devices. This requires the

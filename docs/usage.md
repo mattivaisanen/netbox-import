@@ -62,7 +62,8 @@ The other settings on the page:
 - **Values For All Rows** sets a value for a field that is not in the file.
 - **Existing Devices**, or the name of the type that you import, sets how
   existing objects are matched, and whether they are updated or skipped.
-- **Management IP Address** sets the interface that the address is assigned to.
+- **Management IP Address** sets the interface that the address is assigned to. A
+  DNS name is saved on this address.
   If the device type has a management interface, that interface is used.
 - **Names** creates a name from two columns when the file has no names.
 - **Comments** adds the new text to the existing comments, or replaces them. If
@@ -93,6 +94,7 @@ types with a similar but not identical name, because they are usually other mode
 | A rack unit is occupied | Edit the row. The nearest available unit is suggested |
 | An IP address is assigned to another object | Import the row without the address, or edit it. Assigned addresses are never moved |
 | Devices of the same type have different lifecycle dates | Use one of the dates, or leave the field blank |
+| A DNS name is not valid | Use the suggested name if there is one, edit the row, or leave the field blank |
 | A date format is ambiguous | Select day/month/year or month/day/year |
 | A description is longer than 200 characters | Move it to Comments or shorten it |
 
@@ -204,6 +206,28 @@ prefix contains it, `/32` is used, or `/128` for IPv6. The page lists the networ
 without a prefix, and you can set another mask for all of these addresses.
 
 If the cell contains `DHCP`, no address is assigned.
+
+### DNS names
+
+NetBox saves DNS names on IP addresses, not on devices or interfaces. In a list of
+devices or virtual machines, a DNS name is saved on the management IP address of the
+same row.
+
+| Row | Result |
+| --- | --- |
+| The address has another DNS name in NetBox | The name is replaced. Check Rows shows the old and new name |
+| No IP address, but the object has a primary IP address in NetBox | The name is saved on the primary IP address |
+| No IP address in the row or in NetBox, or `DHCP` | The name is added to Comments |
+| Several addresses | The name is saved on the first IPv4 address and the first IPv6 address |
+| No DNS name | The name in NetBox is kept |
+
+Columns called "DNS name" or "FQDN" are matched automatically. "Hostname" is matched
+to the name of the device. If the file has a separate column for the device name, and
+the values under "Hostname" include a domain, such as `sw-1.example.com`, the column
+is matched to the DNS name and marked **Needs Review**.
+
+Names are saved in lower case, without a period at the end. If the cell contains a web
+address, the name in it is suggested.
 
 ### MAC addresses
 

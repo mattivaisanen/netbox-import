@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+New:
+
+- A list of devices or virtual machines can have a column with DNS names. The name
+  is saved on the management IP address of the same row. Rows without an IP address
+  use the primary IP address in NetBox. If there is none, the name is added to
+  Comments.
+
 ## 0.3.1 (2026-12-29)
 
 Changed:

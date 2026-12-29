@@ -20,7 +20,7 @@ from django.utils.translation import gettext as _
 from . import words
 from .import_types import LIFECYCLE, LIFECYCLE_DATES, LIFECYCLE_PREFIX, MAIN_TYPES, get_type
 from .places import Places, looks_like_address
-from .values import is_address, is_mac
+from .values import is_address, is_dns_name, is_full_dns_name, is_mac
 
 MATCHED = 'matched'
 REMEMBERED = 'remembered'
@@ -130,6 +130,8 @@ def known_part(field, samples, user):
         return sum(is_address(value) for value in samples) / len(samples)
     if field.kind == 'mac':
         return sum(is_mac(value) for value in samples) / len(samples)
+    if field.kind == 'dns':
+        return sum(is_dns_name(value) for value in samples) / len(samples)
     if field.kind == 'choice':
         known = {words.simplify(text) for choice in field.choices for text in choice}
         known |= {words.simplify(word) for value, _label in field.choices for word in words.CHOICES.get(value, ())}
@@ -202,6 +204,7 @@ def suggest(import_type, headers, rows, user, saved=None):
             take(index, best, MATCHED if best == exact else UNSURE)
         else:
             take(index, exact or fields[0], UNSURE)
+    _find_dns_names(import_type, result, simple, names, samples, user)
     _doubt_names(import_type, result, samples, user)
     used = {match['field'] for match in result} - {'comments'} | {'id'}
     # The name says nothing: do the values?
@@ -219,7 +222,8 @@ def suggest(import_type, headers, rows, user, saved=None):
         if result[index]['field'] or name in names or not samples[index]:
             continue
         field = _misspelled(name, {text: fields[0] for text, fields in names.items() if fields[0] not in used})
-        if field and not (field in FORM_FIELDS and not known_part(import_type.fields[field], samples[index], user)):
+        has_form = field in (*FORM_FIELDS, 'mgmt_dns')
+        if field and not (has_form and not known_part(import_type.fields[field], samples[index], user)):
             take(index, field, UNSURE)
     # What fits no field is not lost.
     if 'comments' in import_type.fields:
@@ -255,6 +259,30 @@ def _samples(headers, rows):
         column = dict.fromkeys(row[index] for row in rows if row[index] and row[index].casefold() not in words.BLANKS)
         samples.append(list(column)[:50])
     return samples
+
+
+def _find_dns_names(import_type, result, simple, names, samples, user):
+    """
+    "Hostname" usually means the name of a device. When the file has two such
+    columns, the one with full names, such as sw-1.example.com, has DNS names.
+    """
+    if 'mgmt_dns' not in import_type.fields or any(match['field'] == 'mgmt_dns' for match in result):
+        return
+    columns = [index for index, name in enumerate(simple) if 'name' in names.get(name, ()) and samples[index]]
+    holder = next((index for index in columns if result[index]['field'] == 'name'), None)
+    # For a virtual machine, "Hostname" can also be the device that it runs on.
+    others = [index for index in columns if not result[index]['field'] or result[index]['field'] == 'device'
+              and not known_part(import_type.fields['device'], samples[index], user)]
+    if holder is None or not others:
+        return
+    full = {index for index in columns
+            if sum(map(is_full_dns_name, samples[index])) / len(samples[index]) >= CLEAR}
+    short = next((index for index in others if index not in full), None)
+    if holder in full and short is not None and simple[holder] != 'name':
+        result[short].update(field='name', state=MATCHED)
+        result[holder].update(field='mgmt_dns', state=UNSURE)
+    elif found := [index for index in others if index in full]:
+        result[found[0]].update(field='mgmt_dns', state=UNSURE)
 
 
 def _is_impossible(field, samples, user):
@@ -334,6 +362,8 @@ def _doubt_names(import_type, result, samples, user):
         elif holder in doubtful and holder not in done:
             doubt(index, own, better, better)
             doubt(holder, better, own, better_field(holder, better))
+        elif own == 'mgmt_dns' and 'comments' in fields:
+            doubt(index, own, 'comments', better)  # the addresses of DNS servers
         else:
             doubt(index, own, own, better)  # another column has the right values for it
     for index, own in doubtful.items():

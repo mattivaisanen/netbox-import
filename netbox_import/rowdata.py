@@ -52,6 +52,10 @@ class RowData:
     #: Lists of parts: {'interfaces': [{...}]}.
     parts: dict = dataclasses.field(default_factory=dict)
     dhcp: bool = False
+    #: True when the row is imported without the address that it has in the file.
+    address_left_out: bool = False
+    #: DNS names that this row replaces in NetBox.
+    old_dns: list = dataclasses.field(default_factory=list)
     #: False when the mask of `address` was added here.
     has_mask: bool = True
     #: The long texts for comments, without the ones NetBox already has.
@@ -120,6 +124,7 @@ class RowBuilder:
                     for other in ('position', 'face'):
                         data.record.pop(other, None)
                 if name == 'mgmt_ip':
+                    data.address_left_out = bool(data.addresses)
                     data.addresses = []
         return data
 
@@ -248,6 +253,8 @@ class RowBuilder:
                 data.record[name] = str(len(data.parts[name]))
             elif info.kind == 'mac':
                 data.record[name] = values.to_mac(text)
+            elif info.kind == 'dns':
+                data.record[name] = values.to_dns_name(text)
             elif info.kind == 'choice':
                 data.record[name] = values.exact_choice(info, text) or text
             elif info.kind == 'address':

@@ -12,9 +12,10 @@ from ..choices import RowStateChoices
 from ..fixes import Fixes
 from ..groups import describe
 from ..import_types import get_type
+from ..management_ip import ON_PRIMARY
 from ..masks import FROM_PREFIX, SINGLE_HOST
 from ..rowfilter import STATES, RowFilter
-from ..runner import ONLY_NEW
+from ..runner import NO_ADDRESS, ONLY_NEW
 from .run import progress_context
 from .shared import StepMixin, check, steps, subtitle
 
@@ -166,7 +167,8 @@ def shown_row(row, names, skipped):
     remarks = {
         FROM_PREFIX: _('Mask from prefix'), SINGLE_HOST: _('No matching prefix'),
         'mask_set': _('Mask set manually'), 'exists': _('Exists in NetBox'),
-        ONLY_NEW: _('Applies to new objects only'),
+        ONLY_NEW: _('Applies to new objects only'), NO_ADDRESS: _('Added to Comments'),
+        ON_PRIMARY: _('Saved on the primary IP address'),
         approvals.LATER: _('Assigned after approval'),
     }
     cells = []
@@ -209,6 +211,11 @@ def describe_notes(import_, import_type):
             ngettext('{count} address uses the mask of a prefix in NetBox',
                      '{count} addresses use the mask of a prefix in NetBox', count).format(count=count),
             ', '.join(result.get('mask_prefixes', {}))))
+    if count := counts.get(NO_ADDRESS):
+        found.append((
+            ngettext('{count} DNS name is added to Comments', '{count} DNS names are added to Comments',
+                     count).format(count=count),
+            _('NetBox saves a DNS name on an IP address, and there is no IP address for it.')))
     if count := counts.get('lifecycle'):
         found.append((
             ngettext('The hardware lifecycle of {count} device type is in the file',

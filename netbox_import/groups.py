@@ -88,6 +88,8 @@ class Groups:
             return self._suggest_objects(info, problem)
         if problem.kind == 'value' and info.kind == 'mac' and (mac := values.likely_mac(problem.value)):
             return [{'label': mac, 'to': {info.name: mac}}]
+        if problem.kind == 'value' and info.kind == 'dns' and (name := values.likely_dns_name(problem.value)):
+            return [{'label': name, 'to': {info.name: name}}]
         return []
 
     def _default(self, info):
@@ -290,5 +292,5 @@ def describe(group, import_type, user):
                      can_skip=False)
     elif label and kind != 'permission':
         shown['title'] = f'{label}: {group["message"]}'
-        shown['can_blank'] = kind == 'value' and info.kind == 'date' and not info.required
+        shown['can_blank'] = kind == 'value' and info.kind in ('date', 'dns') and not info.required
     return shown
