@@ -1,5 +1,5 @@
 {% load i18n %}
-<form method="post" action="{% url 'plugins:netbox_import:import_row' pk=import.pk number=row.number %}" data-nbi-once>
+<form method="post" action="{% url 'plugins:netbox_import:import_row' pk=import.pk number=row.number %}" data-nbi-once data-nbi-stay="{{ row.number }}">
   {% csrf_token %}
   <div class="modal-header">
     <h2 class="modal-title fs-3">{% blocktrans with number=row.number %}Edit Row {{ number }}{% endblocktrans %}</h2>

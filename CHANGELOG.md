@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.1 (2026-12-29)
+
+Changed:
+
+- Skipping, including or editing a row on Check Rows updates the list in place.
+  The page does not load again, and the list keeps its position, also sideways.
+
 ## 0.3.0 (2026-12-29)
 
 New:
