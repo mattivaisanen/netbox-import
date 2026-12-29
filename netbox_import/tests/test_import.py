@@ -27,8 +27,10 @@ from ipam.models import IPAddress, Prefix
 from netbox.registry import registry
 from netbox.views.generic import BulkImportView
 from users.models import ObjectPermission, User
+from virtualization.models import Cluster, ClusterType, VirtualMachine
 
-from ..columns import guess_type
+from ..columns import guess_type, suggest
+from ..import_types import get_type
 from ..middleware import ImportPageMiddleware
 from ..models import Import, SavedMatch
 from ..runner import Runner
@@ -406,6 +408,124 @@ class FlowTest(ImportTestCase):
         device = Device.objects.get(name='sw-2')
         self.assertEqual((device.serial, str(device.primary_ip4)), ('B-77', '192.0.2.2/25'))
 
+
+class DnsNameTest(ImportTestCase):
+    headers = ['Hostname', 'Site', 'Manufacturer', 'Model', 'Role', 'Status', 'IP', 'DNS name']
+
+    def row(self, name, address=None, dns=None):
+        return [name, 'Birch Hall', 'Acme', 'Switch 24', 'Access', 'active', address, dns]
+
+    def address(self, name, address, dns=''):
+        """A device with a primary IP address."""
+        device = self.device(name)
+        port = Interface.objects.create(device=device, name='mgmt0', type='other')
+        device.primary_ip4 = IPAddress.objects.create(address=address, dns_name=dns, assigned_object=port)
+        device.save()
+        return device.primary_ip4
+
+    def test_saved_on_the_address(self):
+        self.address('sw-2', '192.0.2.2/25', 'old.example.com')
+        self.address('sw-3', '192.0.2.3/25', 'old-3.example.com')
+        self.address('sw-4', '192.0.2.4/25', 'sw-4.example.com')
+        self.address('sw-5', '192.0.2.5/25', 'sw-5.example.com')
+        IPAddress.objects.create(address='192.0.2.6/25', dns_name='free.example.com')
+        import_, _page = self.check(
+            self.row('sw-1', '192.0.2.1, 192.0.2.11, 2001:db8::1', 'SW-1.example.com.'),
+            self.row('sw-2', '192.0.2.2', 'sw-2.example.com'),
+            self.row('sw-3', None, 'sw-3.example.com'),  # the primary address that it has
+            self.row('sw-4', '192.0.2.4', 'SW-4.example.com'),
+            self.row('sw-5', '192.0.2.5'),  # a blank cell changes nothing
+            self.row('sw-6', '192.0.2.6', 'sw-6.example.com'), headers=self.headers)
+        rows = list(import_.rows.all())
+        self.assertEqual([row.state for row in rows], ['new', 'change', 'change', 'same', 'same', 'new'])
+        self.assertEqual([row.preview.get('mgmt_dns', {}).get('old') for row in rows], [
+            None, 'old.example.com', 'old-3.example.com', None, None, 'free.example.com'])
+        self.import_rows(import_)
+        names = {str(address.address.ip): address.dns_name for address in IPAddress.objects.all()}
+        self.assertEqual(names, {
+            '192.0.2.1': 'sw-1.example.com', '192.0.2.11': '', '2001:db8::1': 'sw-1.example.com',
+            **{f'192.0.2.{number}': f'sw-{number}.example.com' for number in range(2, 7)}})
+        self.client.post(self.page('import_undo', import_))
+        self.assertEqual(IPAddress.objects.get(address='192.0.2.3/25').dns_name, 'old-3.example.com')
+
+    def test_without_an_address(self):
+        """The name goes to Comments, and never to another address than the one in the row."""
+        self.device('sw-2', comments='Old text')
+        self.address('sw-3', '192.0.2.3/25', 'sw-3.example.com')
+        self.address('owner', '192.0.2.9/25')
+        import_, page = self.check(
+            self.row('sw-1', 'DHCP', 'sw-1.example.com'), self.row('sw-2', None, 'sw-2.example.com'),
+            self.row('sw-3', '192.0.2.9', 'other.example.com'), headers=self.headers, comments='replace')
+        self.fix(import_, 'clear', page.context['groups'][0]['key'])
+        page = self.client.get(self.page('import_check', import_))
+        self.assertContains(page, '3 DNS names are added to Comments')
+        self.import_rows(import_)
+        self.assertEqual(dict(Device.objects.values_list('name', 'comments')), {
+            'sw-1': 'DNS name: sw-1.example.com', 'sw-2': 'Old text\n\nDNS name: sw-2.example.com',
+            'sw-3': 'DNS name: other.example.com', 'owner': ''})
+        self.assertEqual(IPAddress.objects.get(address='192.0.2.3/25').dns_name, 'sw-3.example.com')
+        # Nothing is added twice.
+        again, _page = self.check(self.row('sw-2', None, 'sw-2.example.com'), headers=self.headers)
+        self.assertEqual(again.rows.get().state, 'same')
+
+    def test_wrong_names(self):
+        import_, page = self.check(
+            self.row('sw-1', '192.0.2.1', 'https://sw-1.example.com:8443/login'),
+            self.row('sw-2', '192.0.2.2', 'not registered yet'), self.row('sw-3', '192.0.2.3', '192.0.2.3'),
+            self.row('sw-4', '192.0.2.4', 'http://sw-4.example.com/'), headers=self.headers)
+        found = page.context['suggested']
+        self.assertEqual({item['new'] for item in found}, {'sw-1.example.com', 'sw-4.example.com'})
+        groups = page.context['groups']
+        self.assertEqual(len(groups), 2)
+        self.fix(import_, 'suggestions', use=[item['key'] for item in found])
+        for group in groups:
+            self.assertTrue(group['can_blank'])
+            self.fix(import_, 'clear', group['key'])
+        self.import_rows(import_)
+        self.assertEqual(set(IPAddress.objects.values_list('dns_name', flat=True)), {
+            'sw-1.example.com', 'sw-4.example.com', ''})
+
+    def test_columns(self):
+        names = ['sw-1.example.com', 'sw-2.example.com']
+        for headers, values, expected in (
+            (['Hostname'], [names], ['name']),
+            (['Hostname', 'FQDN'], [['sw-1', 'sw-2'], names], ['name', 'mgmt_dns']),
+            (['Hostname', 'Name'], [names, ['sw-1', 'sw-2']], ['mgmt_dns', 'name']),
+            (['Name', 'Hostname'], [['A', 'B'], names], ['name', 'mgmt_dns']),
+            (['Name', 'Hostname'], [['A', 'B'], ['sw-1', 'sw-2']], ['name', 'comments']),
+            (['Name', 'IP', 'DNS'], [['A', 'B'], ['192.0.2.1', '192.0.2.2'], ['198.51.100.1', '198.51.100.2']],
+             ['name', 'mgmt_ip', 'comments']),
+        ):
+            for label in ('dcim.device', 'virtualization.virtualmachine'):
+                with self.subTest(headers=headers, label=label):
+                    found = suggest(get_type(label), headers, list(map(list, zip(*values))), self.admin)
+                    # Without a domain, the host name of a virtual machine can be the device that it runs on.
+                    fields = ['comments' if item['field'] == 'device' else item['field'] for item in found]
+                    self.assertEqual(fields, expected)
+
+    def test_virtual_machine(self):
+        cluster = Cluster.objects.create(name='Cluster 1', type=ClusterType.objects.create(name='Lab', slug='lab'))
+        import_, _page = self.check(
+            ['vm-1', 'active', cluster.name, '192.0.2.20', 'vm-1.example.com'],
+            headers=['Name', 'Status', 'Cluster', 'IP', 'FQDN'], label='virtualization.virtualmachine')
+        self.import_rows(import_)
+        self.assertEqual(VirtualMachine.objects.get().primary_ip4.dns_name, 'vm-1.example.com')
+
+    def test_permission_for_the_address(self):
+        """A user who may change devices only cannot change the DNS name of an address."""
+        self.address('sw-1', '192.0.2.1/25', 'old.example.com')
+        user = User.objects.create(username='limited')
+        for model, actions in (
+            (Device, ['view', 'add', 'change']), (DeviceType, ['view']), (DeviceRole, ['view']), (Site, ['view']),
+            (Manufacturer, ['view']), (IPAddress, ['view']), (Import, ['view', 'add', 'change', 'delete']),
+        ):
+            permission = ObjectPermission.objects.create(name=model.__name__, actions=actions)
+            permission.object_types.add(ContentType.objects.get_for_model(model))
+            permission.users.add(user)
+        self.client.force_login(user)
+        import_, _page = self.check(self.row('sw-1', None, 'new.example.com'), headers=self.headers)
+        self.assertEqual(import_.rows.get().state, 'problem')
+        self.assertNotIn('old.example.com', str(import_.rows.get().preview))
 
 class FileTest(ImportTestCase):
     def test_finnish_csv(self):

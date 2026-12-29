@@ -58,7 +58,8 @@ LIFECYCLE_PREFIX = 'lifecycle_'
 
 #: Columns shown first in the list of rows.
 SHOW_FIRST = ('name', 'address', 'prefix', 'vid', 'model', 'device', 'virtual_machine', 'role', 'device_type', 'type',
-              'site', 'cluster', 'location', 'rack', 'position', 'status', 'mgmt_ip', 'vrf', 'serial', 'asset_tag')
+              'site', 'cluster', 'location', 'rack', 'position', 'status', 'mgmt_ip', 'mgmt_dns', 'vrf', 'serial',
+              'asset_tag')
 
 
 @dataclass(frozen=True)
@@ -206,6 +207,8 @@ class ImportType:
                                 choices=choices)
         if self.has_management:
             found['mgmt_ip'] = Field('mgmt_ip', _('Management IP address'), 'address', native=False)
+            # NetBox has DNS names on IP addresses only, not on devices or interfaces.
+            found['mgmt_dns'] = Field('mgmt_dns', _('DNS name'), 'dns', native=False)
             found['mgmt_mac'] = Field('mgmt_mac', _('MAC address'), 'mac', native=False)
             found['mgmt_interface'] = Field('mgmt_interface', _('Management interface name'), 'text', native=False)
         elif self.has_mac:

@@ -1,6 +1,7 @@
 """
 The management interface of a device or virtual machine: the interface itself,
-its IP addresses (the first becomes the primary IP) and its MAC address.
+its IP addresses (the first becomes the primary IP), their DNS name and its MAC
+address.
 """
 from django.core.exceptions import ValidationError
 from django.utils.translation import gettext as _
@@ -16,6 +17,9 @@ from .taken import TakenAddresses
 
 #: Interfaces with such names carry management traffic only.
 MANAGEMENT_NAMES = ('mgmt', 'management', 'oob', 'ilo', 'idrac', 'bmc', 'ipmi')
+
+#: Remark on a DNS name that is saved on an address which is not in the row.
+ON_PRIMARY = 'on_primary'
 
 
 class AddressTaken(Exception):
@@ -44,14 +48,23 @@ class ManagementWriter:
         already. Pass is_new for an object that was validated and added just now.
         """
         mac = data.record.get('mgmt_mac')
+        name = data.record.get('mgmt_dns')
+        data.old_dns = []
+        if name and not data.addresses and (primary := self.primary_of(obj)) and not data.address_left_out:
+            self.dns_name(primary, name, data)
+            data.notes['mgmt_dns'] = ON_PRIMARY
         if not data.addresses and not mac:
             return
         existing = [self.find_address(obj, network) for network, _given in data.addresses]
         interface = next((address.assigned_object for address in existing if address and address.assigned_object), None)
         interface = interface or self.interface(obj, data.record.get('mgmt_interface'))
         written = []
+        versions = set()
         for (network, given), address in zip(data.addresses, existing):
-            written.append(self.address(interface, network, given, address, data))
+            # The DNS name is for the primary addresses: the first one of each IP version.
+            is_primary = network.version not in versions
+            versions.add(network.version)
+            written.append(self.address(interface, network, given, address, data, name if is_primary else None))
         if mac:
             self.mac(interface, mac)
         if data.notes.get('mgmt_ip') != approvals.LATER:
@@ -63,7 +76,7 @@ class ManagementWriter:
         interfaces = list(model.objects.filter(**{parent: obj}))
         if not wanted:
             # A device type often brings its own management interface under another name.
-            primary = obj.primary_ip4 or obj.primary_ip6
+            primary = self.primary_of(obj)
             if primary is not None and primary.assigned_object in interfaces:
                 return primary.assigned_object
             managed = [interface for interface in interfaces if getattr(interface, 'mgmt_only', False)]
@@ -100,13 +113,18 @@ class ManagementWriter:
         return None
 
     @staticmethod
+    def primary_of(obj):
+        return obj.primary_ip4 or obj.primary_ip6
+
+    @staticmethod
     def owner(address):
         assigned = address.assigned_object
         return getattr(assigned, 'parent_object', None) or assigned if assigned is not None else None
 
-    def address(self, interface, network, given, address, data):
+    def address(self, interface, network, given, address, data, name=None):
         if address is None:
-            address = self.known.new(IPAddress(address=network, vrf=self.vrf, assigned_object=interface))
+            address = self.known.new(IPAddress(address=network, vrf=self.vrf, assigned_object=interface,
+                                               dns_name=name or ''))
             if data.dhcp:
                 address.status = 'dhcp'
             return save(self.user, address)
@@ -118,10 +136,26 @@ class ManagementWriter:
                 address.address = network
             if address.assigned_object is None:
                 address.assigned_object = interface
+            if name and has_other_name(address, name):
+                self.set_name(address, name, data)
             if not self.change(address):
                 # Only an address on the device's own interface can become its primary one.
                 data.notes['mgmt_ip'] = approvals.LATER
+        elif name:
+            self.dns_name(address, name, data)
         return address
+
+    def dns_name(self, address, name, data):
+        """Change the DNS name of an address that needs no other change."""
+        if has_other_name(address, name):
+            address.snapshot()
+            self.set_name(address, name, data)
+            self.change(address)
+
+    @staticmethod
+    def set_name(address, name, data):
+        data.old_dns.append(address.dns_name)
+        address.dns_name = name
 
     def primary(self, obj, addresses, is_new):
         """The first address of each IP version becomes the primary one."""
@@ -161,6 +195,10 @@ class ManagementWriter:
         interface.snapshot()
         interface.primary_mac_address = mac
         self.change(interface, only=['primary_mac_address'] if is_new else None)
+
+
+def has_other_name(address, name):
+    return address.dns_name.lower().removesuffix('.') != name
 
 
 def taken_text(exc):

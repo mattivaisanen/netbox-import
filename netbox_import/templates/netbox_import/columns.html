@@ -97,13 +97,13 @@
       {% endif %}
 
       {% if has_address %}
-      <div class="card mb-3" data-nbi-needs="mgmt_ip mgmt_mac address">
+      <div class="card mb-3" data-nbi-needs="mgmt_ip mgmt_mac mgmt_dns address">
         <h2 class="card-header">{% if type.has_management %}{% trans "Management IP Address" %}{% else %}{% trans "Addresses" %}{% endif %}</h2>
         <div class="card-body">
           {% if type.has_management %}
             <label class="form-label" for="id_mgmt_interface">{% trans "Interface name" %}</label>
             <input id="id_mgmt_interface" name="mgmt_interface" class="form-control" maxlength="64" value="{{ options.mgmt_interface }}">
-            <div class="form-text mb-3">{% trans "The IP address is assigned to this interface and set as the primary IP. If the device type has a management interface, that interface is used instead." %}</div>
+            <div class="form-text mb-3">{% trans "The IP address is assigned to this interface and set as the primary IP. If the device type has a management interface, that interface is used instead. A DNS name is saved on the IP address." %}</div>
             {% if type.label == 'dcim.device' %}
               <label class="form-label" for="id_mgmt_type">{% trans "Interface type" %}</label>
               <select id="id_mgmt_type" name="mgmt_type" class="form-select">

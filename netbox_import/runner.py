@@ -62,6 +62,8 @@ FOLLOWS = {
 ADDED_TO = ('tags',)
 #: Remark on parts, such as interfaces, in the row of an object that exists.
 ONLY_NEW = 'only_new'
+#: Remark on a DNS name in a row without an IP address.
+NO_ADDRESS = 'no_address'
 
 logger = logging.getLogger('netbox.plugins.netbox_import')
 
@@ -307,7 +309,7 @@ class Runner:
     @staticmethod
     def _form_record(data):
         """The values for NetBox's import form."""
-        others = {'id', 'mgmt_ip', 'mgmt_mac', 'mgmt_interface', 'mac_address', *data.parts,
+        others = {'id', 'mgmt_ip', 'mgmt_dns', 'mgmt_mac', 'mgmt_interface', 'mac_address', *data.parts,
                   *lifecycle.names_in(data.record)}
         return {name: text for name, text in data.record.items() if name not in others}
 
@@ -334,6 +336,7 @@ class Runner:
             instance.snapshot()
             self._keep_existing(data, record, instance)
             data.notes.update(dict.fromkeys(data.parts, ONLY_NEW))
+        self._keep_dns_name(data, record, instance)
         instance._changelog_message = f'Import: {self.import_.name}'[:200]
 
         before = {} if is_new else self._shown_values(data, instance)
@@ -349,7 +352,8 @@ class Runner:
             if not data.problems and approvals.is_waiting(self.batch_id, last_request):
                 # The approval plugin stored the change as a request instead of letting it through.
                 data.row.object_id = instance.pk
-                if data.addresses or data.record.get('mgmt_mac'):
+                has_dns = data.record.get('mgmt_dns') and data.notes.get('mgmt_dns') != NO_ADDRESS
+                if data.addresses or data.record.get('mgmt_mac') or has_dns:
                     # A device with a waiting change cannot be changed further. See approvals.follow().
                     data.notes['mgmt_ip'] = approvals.LATER
                 old = self._write_lifecycle(data, instance)
@@ -381,6 +385,8 @@ class Runner:
         data.row.object_id = obj.pk
         self._preview(data, obj, before)
         self._preview_lifecycle(data, old, is_new)
+        if data.old_dns and (any(data.old_dns) or not is_new):
+            data.row.preview['mgmt_dns']['old'] = ', '.join(filter(None, dict.fromkeys(data.old_dns)))[:200]
         if approvals.is_waiting(self.batch_id, last_request):
             return STATES.WAITING if self.save else (STATES.NEW if is_new else STATES.CHANGE)
         if self.save:
@@ -388,6 +394,23 @@ class Runner:
         if is_new:
             return STATES.NEW
         return STATES.CHANGE if old or self.known.logged > logged else STATES.SAME
+
+    def _keep_dns_name(self, data, record, instance):
+        """
+        NetBox has DNS names on IP addresses only. Without an address in the
+        row, the name goes to the primary address that the object has. If there
+        is none, or the row is about another address, it is kept in Comments.
+        """
+        name = data.record.get('mgmt_dns')
+        if not name or data.addresses:
+            return
+        if instance.pk and self.management.primary_of(instance) and not data.address_left_out:
+            return
+        data.notes['mgmt_dns'] = NO_ADDRESS
+        line = f'{self.builder.names.get("mgmt_dns") or self.type.fields["mgmt_dns"].label}: {name}'
+        comments = record.get('comments', instance.comments or '')
+        if line not in comments:
+            record['comments'] = '\n\n'.join(filter(None, [comments.rstrip(), line]))
 
     def _write_lifecycle(self, data, obj):
         """Save the lifecycle dates of the device's type. Returns {field: value before this import} of changed ones."""
@@ -770,7 +793,7 @@ class Runner:
                 value = obj.primary_ip4 or obj.primary_ip6
             elif self.type.label == LIFECYCLE and info.kind == 'object':
                 continue  # what the row was found by, so it does not change
-            elif name in ('mgmt_mac', 'mgmt_interface', 'mac_address', *data.parts) or \
+            elif name in ('mgmt_dns', 'mgmt_mac', 'mgmt_interface', 'mac_address', *data.parts) or \
                     not hasattr(obj, path.split('.')[0]):
                 continue
             elif info.kind == 'objects':
@@ -813,8 +836,11 @@ class Runner:
     def _count(self, data):
         if data.row.state == STATES.SKIPPED:
             return
-        for source in set(data.notes.values()):
+        # The last one is known only for rows that were saved in this check, so it is read from what is stored.
+        for source in set(data.notes.values()) - {NO_ADDRESS}:
             self.notes[source] += 1
+        if data.row.preview.get('mgmt_dns', {}).get('note') == NO_ADDRESS:
+            self.notes[NO_ADDRESS] += 1
         for name, source in data.notes.items():
             if source == masks.FROM_PREFIX and data.addresses:
                 self.mask_prefixes[str(data.addresses[0][0].cidr)] += 1
