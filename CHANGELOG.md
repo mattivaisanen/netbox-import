@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.3.1 (2026-12-29)
+
+Changed:
+
+- Skipping, including or editing a row on Check Rows updates the list in place.
+  The page does not load again, and the list keeps its position, also sideways.
+- Rows without a device type are shown separately for each manufacturer.
+- A new site, role or other required object can also be added for rows that have none.
+
+Fixed:
+
+- Sites, roles, device types and other objects that are added in Check Rows can be
+  selected for the rows that have none, and in Edit Row.
+- The first click on Use For Rows works. The button moved to another line when a value
+  was selected, so the click was lost.
+- A device type that is selected or added for rows without one is also used when
+  the rows have another manufacturer or a different spelling of it.
+
 ## 0.3.0 (2026-12-29)
 
 New:

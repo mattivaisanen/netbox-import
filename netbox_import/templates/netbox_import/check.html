@@ -5,6 +5,9 @@
 {% block intro %}{{ subtitle }}. {% if import.has_written %}{% trans "Rows that have already been imported are not changed." %}{% else %}{% trans "Nothing is saved to NetBox yet." %}{% endif %}{% endblock %}
 
 {% block content %}
+{# Loads the part below again after a row was skipped, without moving the page. #}
+<div data-nbi-refresh hx-get="{{ request.get_full_path }}" hx-trigger="nbi-refresh" hx-target="#nbi-check" hx-select="#nbi-check" hx-swap="outerHTML"></div>
+<div id="nbi-check">
 {% if import.error %}<div class="alert alert-danger" role="alert">{{ import.error }}</div>{% endif %}
 
 {% if not import.is_checked %}
@@ -127,7 +130,7 @@
       <div class="btn-list">
         <a class="btn btn-sm btn-ghost-primary" href="?state=#nbi-rows">{% trans "Show All Rows" %}</a>
         {% if skip_count %}
-          <form method="post" action="{% url 'plugins:netbox_import:import_fix' pk=import.pk %}?{{ request.GET.urlencode }}" data-nbi-once>
+          <form method="post" action="{% url 'plugins:netbox_import:import_fix' pk=import.pk %}?{{ request.GET.urlencode }}" data-nbi-once data-nbi-stay>
             {% csrf_token %}
             <button type="submit" name="action" value="skiprows:{{ skip_count }}" class="btn btn-sm btn-outline-primary">{% blocktrans count counter=skip_count %}Skip {{ counter }} Row{% plural %}Skip {{ counter }} Rows{% endblocktrans %}</button>
           </form>
@@ -144,7 +147,7 @@
       </tr></thead>
       <tbody>
         {% for item in rows %}
-          <tr{% if item.is_skipped %} class="nbi-skipped"{% endif %}>
+          <tr data-nbi-row="{{ item.row.number }}"{% if item.is_skipped %} class="nbi-skipped"{% endif %}>
             <td class="text-secondary">{{ item.row.number }}</td>
             <td><span class="badge text-bg-{{ item.row.get_state_color }}">{{ item.row.get_state_display }}</span></td>
             {% for cell in item.cells %}
@@ -157,7 +160,7 @@
             {% endfor %}
             <td class="text-end text-nowrap">
               {% if item.can_skip or item.can_include %}
-                <form method="post" action="{% url 'plugins:netbox_import:import_row' pk=import.pk number=item.row.number %}" class="d-inline" data-nbi-once data-nbi-stay>
+                <form method="post" action="{% url 'plugins:netbox_import:import_row' pk=import.pk number=item.row.number %}" class="d-inline" data-nbi-once data-nbi-stay="{{ item.row.number }}">
                   {% csrf_token %}
                   {% if item.can_include %}<button type="submit" name="action" value="use" class="btn btn-sm btn-outline-primary" aria-label="{% blocktrans with number=item.row.number %}Include row {{ number }}{% endblocktrans %}">{% trans "Include Row" %}</button>
                   {% else %}<button type="submit" name="action" value="skip" class="btn btn-sm btn-outline-primary" aria-label="{% blocktrans with number=item.row.number %}Skip row {{ number }}{% endblocktrans %}">{% trans "Skip Row" %}</button>{% endif %}
@@ -198,6 +201,7 @@
     {% endif %}
   </div>
 </div></div>
+</div>
 {% endblock %}
 
 {% block modals %}{% include 'inc/htmx_modal.html' %}{% endblock %}

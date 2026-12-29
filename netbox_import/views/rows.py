@@ -7,7 +7,7 @@ from django.utils.translation import gettext as _
 from django.utils.translation import ngettext
 from django.views.generic import View
 
-from .. import approvals, bulk, exports, inputs
+from .. import additions, approvals, bulk, exports, inputs
 from ..choices import RowStateChoices
 from ..fixes import Fixes
 from ..groups import describe
@@ -53,8 +53,11 @@ class CheckView(StepMixin, View):
             if group['can_set']:
                 info = import_type.fields[group['field']]
                 # Without a suggestion nothing is selected, so that nobody confirms a value by accident.
+                # New objects of this import can be selected too. Models are only unique for a manufacturer.
+                added = additions.planned_options(import_, info, group)
                 group['input'] = inputs.build(info, f'value-{group["key"]}', group.get('initial', ''), request.user,
-                                              extra=[('', _('Select a value'))])
+                                              by_pk=group['field'] == 'device_type',
+                                              extra=[('', _('Select a value')), *added])
 
         state = request.GET.get('state', '')
         problem, field, row_filter = read_filter(request, import_, import_type, found, lists)

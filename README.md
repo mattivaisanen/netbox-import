@@ -60,7 +60,7 @@ sent to other services.
 In NetBox's Python environment:
 
 ```bash
-pip install git+https://github.com/mattivaisanen/netbox-import.git@v0.3.0
+pip install git+https://github.com/mattivaisanen/netbox-import.git@v0.3.1
 ```
 
 Add it to `configuration.py`:

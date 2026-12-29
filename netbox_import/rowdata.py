@@ -100,8 +100,13 @@ class RowBuilder:
         self._fill(data, self.options.get('constants', {}))
         self._apply_fixes(data)
         filled = set(data.record)
+        given = self._scoped_defaults(data)
         self._fill(data, self.fixes.defaults)
-        data.defaulted = set(data.record) - filled
+        data.defaulted = (set(data.record) - filled) | given
+        for name in ordered(data.defaulted):
+            # The value that was given can be missing in NetBox too, and then has a fix of its own.
+            data.scopes[name] = scope_of(name, data.record)
+            data.record.update(self.fixes.for_value(name, data.record[name], data.scopes[name]) or {})
         self._finish(data)
         for name in list(data.record):
             self._convert(data, name)
@@ -174,6 +179,22 @@ class RowBuilder:
                 data.original[name] = data.record[name] = text
                 if name == 'face':
                     data.filled_face = True
+
+    def _scoped_defaults(self, data):
+        """
+        Values for blank fields of rows with a certain scope. They replace the
+        scope too: a device type brings its manufacturer along.
+        """
+        given = set()
+        for (name, scope), values_ in self.fixes.scoped_defaults.items():
+            if name in data.original or scope not in (scope_of(name, data.record), scope_of(name, data.original)):
+                continue
+            for other, text in values_.items():
+                data.original.setdefault(other, text)
+                data.record[other] = text
+                given.add(other)
+            break
+        return given
 
     def _apply_fixes(self, data):
         record = data.record = {}

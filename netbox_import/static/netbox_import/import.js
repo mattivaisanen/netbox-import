@@ -107,6 +107,7 @@
     const button = event.submitter;
     if (!button || !event.target.matches('[data-nbi-once]')) return;
     setTimeout(() => { button.disabled = true; });
+    if (button.closest('tr')) return; // the row itself shows it, and a wider button would move the columns
     setTimeout(() => {
       const spinner = document.createElement('span');
       spinner.className = 'spinner-border spinner-border-sm me-2';
@@ -115,29 +116,82 @@
       button.setAttribute('aria-busy', 'true');
     }, 300);
   });
-  // After Skip Row, the list stays where it was, so that the next row is under the pointer.
-  // A row that leaves the list, such as from Problems, gives its place to the row below it.
-  const STAY = 'netbox-import-stay';
-  document.addEventListener('submit', event => {
-    if (!event.target.matches('[data-nbi-stay]')) return;
-    const row = event.target.closest('tr');
-    sessionStorage.setItem(STAY, JSON.stringify({
-      path: window.location.pathname, action: event.target.getAttribute('action').split('?')[0],
-      index: row.sectionRowIndex, top: row.getBoundingClientRect().top,
-    }));
-  });
-  const stay = JSON.parse(sessionStorage.getItem(STAY) || 'null');
-  sessionStorage.removeItem(STAY);
-  if (stay && stay.path === window.location.pathname) {
-    // After the browser has moved to the part of the page that the address names.
-    window.addEventListener('load', () => setTimeout(() => {
-      const forms = [...document.querySelectorAll('[data-nbi-stay]')];
-      const same = forms.find(form => form.getAttribute('action').split('?')[0] === stay.action);
-      const rows = document.querySelectorAll('#nbi-rows tbody tr');
-      const row = same ? same.closest('tr') : rows[Math.min(stay.index, rows.length - 1)];
-      window.scrollBy({ top: row.getBoundingClientRect().top - stay.top, behavior: 'instant' });
-      row.querySelector('[data-nbi-stay] button')?.focus({ preventScroll: true });
-    }));
+  // Skip Row, Include Row, Save Row and Skip Rows update the page in place, so nothing moves and nothing flashes.
+  // [data-nbi-refresh] loads the content of the page again through htmx, which also prepares the new buttons and fields.
+  const refresh = document.querySelector('[data-nbi-refresh]');
+  if (refresh) {
+    const content = () => document.getElementById('nbi-check');
+    const rows = () => [...content().querySelectorAll('tr[data-nbi-row]')];
+    const scrolled = () => [...content().querySelectorAll('.nbi-steps, .table-responsive')];
+    let waiting = 0;
+    let last = Promise.resolve();
+    let current = '';
+    let before = null;
+
+    document.addEventListener('submit', event => {
+      const form = event.target;
+      if (!form.matches('[data-nbi-stay]') || !event.submitter) return;
+      event.preventDefault();
+      const url = form.getAttribute('action'); // form.action is the button of that name
+      const body = new FormData(form, event.submitter);
+      current = form.dataset.nbiStay;
+      // The answer shows at once. The server confirms it a moment later.
+      const row = form.closest('tr');
+      if (row) row.classList.toggle('nbi-skipped', event.submitter.value === 'skip');
+      form.closest('.modal')?.querySelector('[data-bs-dismiss]')?.click();
+      waiting += 1;
+      // One after another, because every answer changes the same import. The page is updated after the last one.
+      last = last.then(async () => {
+        const response = await fetch(url, { method: 'POST', body, redirect: 'manual' });
+        if (response.type !== 'opaqueredirect') throw new Error(response.status);
+        waiting -= 1;
+        if (!waiting) refresh.dispatchEvent(new Event('nbi-refresh'));
+      }).catch(() => window.location.reload()); // shows what was saved, or the page to sign in
+    });
+
+    for (const name of ['htmx:responseError', 'htmx:sendError']) {
+      refresh.addEventListener(name, () => window.location.reload());
+    }
+    document.addEventListener('htmx:beforeSwap', event => {
+      if (event.detail.requestConfig?.elt !== refresh) return;
+      if (waiting) {
+        event.detail.shouldSwap = false; // another row was clicked in the meantime, so a newer page follows
+      } else if (!event.detail.serverResponse.includes('id="nbi-check"')) {
+        event.detail.shouldSwap = false; // another page, such as the progress of a check by another user
+        window.location.reload();
+      } else {
+        before = {
+          tops: new Map(rows().map(row => [row.dataset.nbiRow, row.getBoundingClientRect().top])),
+          lefts: scrolled().map(part => part.scrollLeft),
+          card: document.getElementById('nbi-rows').getBoundingClientRect().top,
+        };
+      }
+    });
+
+    // Moves the new list to where the old one was. A row that has left the list gives its place to the next one.
+    const place = () => {
+      scrolled().forEach((part, index) => { part.scrollLeft = before.lefts[index] ?? 0; });
+      const top = before.tops.get(current);
+      if (current && (top === undefined || top < 0 || top > window.innerHeight)) return null; // the user is elsewhere
+      const numbers = [...before.tops.keys()];
+      const found = new Map(rows().map(row => [row.dataset.nbiRow, row]));
+      const next = numbers.slice(numbers.indexOf(current)).find(number => found.has(number));
+      const row = current ? found.get(next) : null;
+      const [part, target] = row ? [row, top] : [document.getElementById('nbi-rows'), before.card];
+      window.scrollBy({ top: part.getBoundingClientRect().top - target, behavior: 'instant' });
+      return row;
+    };
+    document.addEventListener('htmx:afterSwap', event => {
+      if (event.detail.requestConfig?.elt === refresh) place();
+    });
+    document.addEventListener('htmx:afterSettle', event => {
+      if (event.detail.requestConfig?.elt !== refresh) return;
+      // NetBox has now replaced the select fields above the list, which can change their height.
+      const row = place();
+      if (document.activeElement === document.body) {
+        row?.querySelector('[data-nbi-stay] button')?.focus({ preventScroll: true });
+      }
+    });
   }
 
   // Back from the next page: show the page as it was before the click.
