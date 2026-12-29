@@ -585,6 +585,10 @@ class FixView(StepMixin, View):
         name = request.POST.get('id')
         undone = [fix for fix in import_.fixes if name in (fix['id'], fix.get('bundle'))]
         import_.fixes = [fix for fix in import_.fixes if fix not in undone]
+        # Values of selected rows go back to what they were.
+        if edits := [fix for fix in undone if fix['kind'] in ('edit', 'clear')]:
+            names = {name for fix in edits for name in fix.get('to') or [fix['field']]}
+            show_values(import_, request.user, {number for fix in edits for number in fix['rows']}, names)
         included = fixes.Fixes(undone).skipped - fixes.Fixes(import_.fixes).skipped
         import_.rows.filter(number__in=included, skip=False, state=RowStateChoices.SKIPPED).update(
             state=RowStateChoices.UNCHECKED)
@@ -598,7 +602,7 @@ def _show_skipped(import_, numbers):
     import_.rows.filter(number__in=numbers).update(state=RowStateChoices.SKIPPED)
 
 
-def _listed(numbers):
+def listed(numbers):
     text = ', '.join(map(str, numbers[:10]))
     return text if len(numbers) <= 10 else _('{numbers} and {count} more').format(
         numbers=text, count=len(numbers) - 10)
@@ -606,12 +610,12 @@ def _listed(numbers):
 
 def _without(numbers, info):
     return ngettext('Row {numbers} is imported without {field}', 'Rows {numbers} are imported without {field}',
-                    len(numbers)).format(numbers=_listed(numbers), field=str(info.label))
+                    len(numbers)).format(numbers=listed(numbers), field=str(info.label))
 
 
 def _skipped_text(numbers):
     return ngettext('Row {numbers} is skipped', 'Rows {numbers} are skipped', len(numbers)).format(
-        numbers=_listed(numbers))
+        numbers=listed(numbers))
 
 
 def is_open_type(group):
@@ -626,6 +630,49 @@ def type_group(import_, row):
                  if group['key'] in keys and is_open_type(group)), None)
 
 
+class RowValues:
+    """The values that rows have now, with all fixes, for Edit Row and Edit Rows."""
+
+    def __init__(self, import_, user):
+        self.type = get_type(import_.model._meta.label_lower, user)
+        found = fixes.Fixes(import_.fixes)
+        self.builder = RowBuilder(import_, self.type, found, Masks(user, fixed=found.masks))
+
+    def of(self, row):
+        """{field: text}"""
+        data = self.builder.build(row)
+        current = {}
+        for name in self.type.fields:
+            if name == 'comments':
+                current[name] = '\n\n'.join(data.comments)
+            elif name in data.notes:
+                current[name] = data.original.get(name, '')  # without the mask that was added
+            else:
+                current[name] = data.record.get(name) or data.original.get(name, '')
+        return current
+
+
+def show_values(import_, user, numbers, names):
+    """
+    Show the new values of these rows at once, also when a large file is checked
+    again later. Until then, the rows are marked as not checked.
+    """
+    values_ = RowValues(import_, user)
+    rows = list(import_.rows.filter(number__in=numbers))
+    for row in rows:
+        current = values_.of(row)
+        for name in names:
+            info = values_.type.fields.get(name)
+            if info is None:
+                continue
+            row.preview.pop(name, None)
+            if text := current[name]:
+                row.preview[name] = {'text': str(dict(info.choices).get(text, text))[:200]}
+        if row.state != RowStateChoices.SKIPPED:
+            row.state = RowStateChoices.UNCHECKED
+    import_.rows.bulk_update(rows, ['preview', 'state'], batch_size=500)
+
+
 class RowView(StepMixin, View):
     """Edit Row: every value of one row."""
 
@@ -635,19 +682,9 @@ class RowView(StepMixin, View):
         return import_, row
 
     def current(self, request, import_, row):
-        """{field: text} as the row has it now, with all fixes."""
-        import_type = get_type(import_.model._meta.label_lower, request.user)
-        found = fixes.Fixes(import_.fixes)
-        data = RowBuilder(import_, import_type, found, Masks(request.user, fixed=found.masks)).build(row)
-        current = {}
-        for name in import_type.fields:
-            if name == 'comments':
-                current[name] = '\n\n'.join(data.comments)
-            elif name in data.notes:
-                current[name] = data.original.get(name, '')  # without the mask that was added
-            else:
-                current[name] = data.record.get(name) or data.original.get(name, '')
-        return import_type, current
+        """(type, {field: text}) as the row has it now, with all fixes."""
+        found = RowValues(import_, request.user)
+        return found.type, found.of(row)
 
     def get(self, request, pk, number):
         import_, row = self.get_row(request, pk, number)
@@ -701,12 +738,16 @@ class RowView(StepMixin, View):
             row.state = RowStateChoices.SKIPPED if row.skip else RowStateChoices.UNCHECKED
         else:
             import_type, current = self.current(request, import_, row)
+            edited = {}
             for name, before in current.items():
                 text = request.POST.get(f'field-{name}')
                 if name == 'device_type' and text and text.startswith('library:'):
                     from_library = text.removeprefix('library:')
                 elif text is not None and text.strip().replace('\r\n', '\n') != before.strip():
-                    row.edits[name] = text.strip()
+                    edited[name] = text.strip()
+            own = {*edited, *(('device_type', 'manufacturer') if from_library else ())}
+            import_.fixes, kept = fixes.take_out(import_.fixes, row.number, own)
+            row.edits.update({**kept, **edited})
             if from_library:
                 self.add_from_library(request, import_, import_type, row, from_library)
         row.save(update_fields=['edits', 'skip', 'state'])

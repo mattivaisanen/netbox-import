@@ -1,8 +1,8 @@
 """
 From the cells of a row to the values NetBox's import form gets.
 
-The order matters: cells, then what was typed in Edit Row, then values for
-blank fields, then fixes. Reading numbers, dates and addresses comes last.
+The order matters: cells, then what was typed in Edit Row or Edit Rows, then
+values for blank fields, then fixes. Reading numbers, dates and addresses comes last.
 """
 import dataclasses
 from dataclasses import dataclass
@@ -145,6 +145,8 @@ class RowBuilder:
                     # A rack unit means nothing without its rack.
                     for other in ('position', 'face'):
                         data.record.pop(other, None)
+                if name == 'comments':
+                    data.comments = []
                 if name == 'mgmt_ip':
                     data.address_left_out = bool(data.addresses)
                     data.addresses = []
@@ -166,8 +168,8 @@ class RowBuilder:
             data.comments.append(note)
 
     def _read_edits(self, data):
-        """Values from Edit Row replace those of the file, also with nothing."""
-        for name, text in data.row.edits.items():
+        """Values from Edit Row replace those of the file, also with nothing. Those from Edit Rows come after them."""
+        for name, text in {**data.row.edits, **self.fixes.edits.get(data.row.number, {})}.items():
             if name == 'comments':
                 data.comments = [text] if text else []
             elif name in self.type.fields:

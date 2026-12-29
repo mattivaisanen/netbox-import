@@ -109,6 +109,9 @@ class CheckView(StepMixin, View):
             'search': row_filter.search, 'filters': row_filter.selects(), 'is_filtered': row_filter.is_active,
             'filter_text': row_filter.describe(),
             'skip_count': len(row_filter.to_skip(state, skipped)) if problem or row_filter.is_active else 0,
+            # Rows that a change took out of the filter stay in the list, so there can be more to select than it finds.
+            'can_select': any(row.state not in RowStateChoices.DONE for row in rows),
+            'edit_count': len(row_filter.to_edit(state)),
             'page_numbers': list(page.paginator.get_elided_page_range(page.number, on_each_side=2, on_ends=1)),
             'columns': [(name, import_type.fields[name].label) for name in names],
             'rows': [{**shown_row(row, names, skipped), 'file_columns': file_columns(import_, import_type, row)}
@@ -187,7 +190,8 @@ def shown_row(row, names, skipped):
         cells.append({
             'text': shown.get('text', ''), 'old': shown.get('old'), 'changed': 'old' in shown,
             'remark': remarks.get(shown.get('note')), 'attention': shown.get('note') == SINGLE_HOST,
-            'bad': name in bad,
+            # After Edit Rows, the problem may be solved. The next check knows.
+            'bad': name in bad and row.state != RowStateChoices.UNCHECKED,
         })
     can_edit = row.state not in RowStateChoices.DONE
     is_left_out = row.skip or row.number in skipped
