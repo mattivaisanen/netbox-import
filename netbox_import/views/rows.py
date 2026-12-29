@@ -68,7 +68,7 @@ class CheckView(StepMixin, View):
         if field in names[MAX_SHOWN:]:
             # The rows of one problem are of little use without the column that the problem is about.
             names = [*names[:MAX_SHOWN - 1], field]
-        names = names[:MAX_SHOWN]
+        names = with_changes(names, page)
         skipped = Fixes(import_.fixes).skipped
         labels = [(_('All'), '', row_filter.count(), 'secondary')]
         for label, name, color in (
@@ -104,6 +104,19 @@ class CheckView(StepMixin, View):
             'summary': describe_plan(import_type, new, change),
             'needs_approval': approvals.is_active(),
         }
+
+
+def with_changes(names, page):
+    """The columns that fit. A changed value is always visible, so its column replaces one without changes."""
+    changed = {name for row in page for name, shown in row.preview.items() if 'old' in shown}
+    shown, others = names[:MAX_SHOWN], names[MAX_SHOWN:]
+    for name in [name for name in others if name in changed]:
+        free = next((old for old in shown[:2:-1] if old not in changed), None)
+        if free is None:
+            break
+        shown.remove(free)
+        shown.append(name)
+    return shown
 
 
 def find_problem(name, found, suggested, in_library, missing, import_type, user):
@@ -176,6 +189,12 @@ def describe_notes(import_, import_type):
             ngettext('{count} address uses the mask of a prefix in NetBox',
                      '{count} addresses use the mask of a prefix in NetBox', count).format(count=count),
             ', '.join(result.get('mask_prefixes', {}))))
+    if count := counts.get('lifecycle'):
+        found.append((
+            ngettext('The hardware lifecycle of {count} device type is in the file',
+                     'The hardware lifecycle of {count} device types is in the file', count).format(count=count),
+            _('It is saved on the device type and applies to all devices of that type, including devices that are not '
+              'in the file.')))
     if count := counts.get('nameless'):
         found.append((
             ngettext('{count} row has no name', '{count} rows have no name', count).format(count=count),

@@ -84,6 +84,21 @@ git clone --depth 1 https://github.com/netbox-community/devicetype-library
 python scripts/build_library.py devicetype-library
 ```
 
+## Hardware lifecycle
+
+`lifecycle.py` works with netbox-lifecycle, which is optional and never imported.
+Its fields are read from its import form, so a list of devices offers the same
+fields as its own import. `get_type(label, user)` leaves them out for users who may
+not change lifecycles, and saving checks the permission again.
+
+Many devices share one lifecycle. `LifecycleWriter.prepare` compares the rows before
+any of them is saved, and `write` compares with the values from before the import.
+So every row that has a new date is shown as a change, not only the first one.
+
+Its import form raises `ValueError` for a wrong combination of fields. The runner
+turns that into a normal validation error for the forms of all plugins
+(`_report_value_errors`).
+
 ## Undo
 
 `undo.py` follows the change log entries of the import, newest first. It stops
@@ -142,5 +157,8 @@ cd /opt/netbox/netbox
 python manage.py test netbox_import
 ```
 
-GitHub runs them for pull requests on the newest supported NetBox. Run the
+The tests in `test_lifecycle.py` are skipped unless `netbox_lifecycle` is in
+`PLUGINS`. Run them locally when you change the code for it.
+
+GitHub runs the tests for pull requests on the newest supported NetBox. Run the
 workflow by hand before a release to include the oldest one.

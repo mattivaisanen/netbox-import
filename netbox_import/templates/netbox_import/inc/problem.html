@@ -30,6 +30,9 @@
         {% if group.can_move %}
           <button type="submit" name="action" value="remark:comments" class="btn btn-outline-primary">{% trans "Move To Comments" %}</button>
         {% endif %}
+        {% for value in group.lifecycle_values %}
+          <button type="submit" name="action" value="lifecycle:{{ forloop.counter0 }}" class="btn btn-outline-primary">{% blocktrans with name=value|truncatechars:30 %}Use {{ name }}{% endblocktrans %}</button>
+        {% endfor %}
         {% if group.can_blank %}
           <button type="submit" name="action" value="clear" class="btn btn-outline-primary">{% trans "Leave Blank" %}</button>
         {% endif %}

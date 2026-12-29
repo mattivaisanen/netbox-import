@@ -41,7 +41,7 @@
                   <td class="nbi-column">
                     <select name="column-{{ row.index }}" class="form-select" aria-label="{% blocktrans with name=row.header %}NetBox field for {{ name }}{% endblocktrans %}">
                       <option value="">{% trans "Do not import" %}</option>
-                      {% for field in fields %}<option value="{{ field.name }}"{% if field.name == row.field %} selected{% endif %}>{{ field.label }}{% if field.required %} *{% endif %}</option>{% endfor %}
+                      {% for heading, fields in field_groups %}{% if heading %}<optgroup label="{{ heading }}">{% endif %}{% for field in fields %}<option value="{{ field.name }}"{% if field.name == row.field %} selected{% endif %}>{{ field.label }}{% if field.required %} *{% endif %}</option>{% endfor %}{% if heading %}</optgroup>{% endif %}{% endfor %}
                     </select>
                     {% if row.note %}<div class="form-text" data-nbi-state="unsure">{{ row.note }}</div>{% endif %}
                   </td>
@@ -70,7 +70,7 @@
           <label class="form-label" for="id_constant_field">{% trans "Field" %}</label>
           <select id="id_constant_field" name="constant_field" class="form-select" hx-get="{% url 'plugins:netbox_import:import_constant' pk=import.pk %}" hx-target="#nbi-constants" hx-swap="beforeend" hx-trigger="change[target.value]">
             <option value="">{% trans "Select a field" %}</option>
-            {% for field in value_fields %}<option value="{{ field.name }}">{{ field.label }}</option>{% endfor %}
+            {% for heading, fields in value_groups %}{% if heading %}<optgroup label="{{ heading }}">{% endif %}{% for field in fields %}<option value="{{ field.name }}">{{ field.label }}</option>{% endfor %}{% if heading %}</optgroup>{% endif %}{% endfor %}
           </select>
         </div>
       </div>
@@ -128,6 +128,15 @@
       </div>
       {% endif %}
 
+      {% if lifecycle_fields and type.label == 'dcim.device' %}
+      <div class="card mb-3" data-nbi-needs="{{ lifecycle_fields }}">
+        <h2 class="card-header">{% trans "Hardware Lifecycle" %}</h2>
+        <div class="card-body">
+          <p class="mb-0 text-secondary">{% trans "These values are saved on the device type and apply to all devices of that type. If the file has different values for the same device type, you can select one in the next step." %}</p>
+        </div>
+      </div>
+      {% endif %}
+
       {% if has_name %}
       <div class="card mb-3" data-nbi-lacks="name">
         <h2 class="card-header">{% trans "Names" %}</h2>
@@ -137,7 +146,7 @@
             <label class="form-label{% if not forloop.first %} mt-3{% endif %}" for="id_name_from_{{ position }}">{% if forloop.first %}{% trans "First part" %}{% else %}{% trans "Second part" %}{% endif %}</label>
             <select id="id_name_from_{{ position }}" name="name_from" class="form-select">
               <option value="">{% trans "None" %}</option>
-              {% for field in value_fields %}{% if field.name != 'name' %}<option value="{{ field.name }}"{% if forloop.parentloop.first and field.name == options.name_from.0 or not forloop.parentloop.first and field.name == options.name_from.1 %} selected{% endif %}>{{ field.label }}</option>{% endif %}{% endfor %}
+              {% for field in name_fields %}{% if field.name != 'name' %}<option value="{{ field.name }}"{% if forloop.parentloop.first and field.name == options.name_from.0 or not forloop.parentloop.first and field.name == options.name_from.1 %} selected{% endif %}>{{ field.label }}</option>{% endif %}{% endfor %}
             </select>
           {% endfor %}
         </div>

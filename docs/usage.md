@@ -91,6 +91,7 @@ types with a similar but not identical name, because they are usually other mode
 | Two rows describe the same object | Import only the first row, or allow duplicates where NetBox supports them |
 | A rack unit is occupied | Edit the row. The nearest available unit is suggested |
 | An IP address is assigned to another object | Import the row without the address, or edit it. Assigned addresses are never moved |
+| Devices of the same type have different lifecycle dates | Use one of the dates, or leave the field blank |
 | A date format is ambiguous | Select day/month/year or month/day/year |
 | A description is longer than 200 characters | Move it to Comments or shorten it |
 
@@ -150,6 +151,27 @@ If the file has no device type for some rows, you can also add one for all of th
 
 You can also import device types from a YAML or JSON file, including their
 interfaces and other components. Components are created for new device types only.
+
+### Hardware lifecycle dates
+
+These are available when the
+[NetBox Lifecycle](https://github.com/DanSheps/netbox-lifecycle) plugin is
+installed and you have permission to add or change hardware lifecycles. There are
+two ways to import them:
+
+- **A list of models.** Select the object type **Hardware Lifecycles**. Each row has
+  one device type or module type and its dates. A manufacturer column is needed
+  only when several manufacturers have the same model. Existing lifecycles are
+  updated.
+- **Columns in a list of devices.** On Match Columns, the fields are listed under
+  **Hardware Lifecycle Of The Device Type**. Columns with names such as "End of
+  Support" are matched automatically. "EOL" and "EOS" have more than one meaning,
+  so they are marked **Needs Review**.
+
+The dates belong to the device type, so they apply to all of its devices, including
+devices that are not in the file. If the file has different dates for the same
+device type, Check Rows lists them. Select the correct date, or leave the field
+blank to keep the date in NetBox.
 
 ### IP addresses without a mask
 

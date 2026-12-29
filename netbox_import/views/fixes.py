@@ -317,6 +317,18 @@ class FixView(StepMixin, View):
         group, _info = self._group(request, import_)
         self._fix(import_, group, 'rack_location', _('Devices in a rack use the location of the rack'))
 
+    def fix_lifecycle(self, request, import_):
+        """Use one of the values that the file has for the lifecycle of a device type."""
+        group, info = self._group(request, import_)
+        found = group['details'].get('values', [])
+        index = whole_number(self.argument, 0, len(found) - 1)
+        if group['kind'] != 'lifecycle' or index is None or info is None:
+            raise Http404
+        value = found[index][0]
+        text = _('{field} of device type {name} is set to {value}').format(
+            field=info.label, name=' '.join(filter(None, group['scope'])), value=value[:60])
+        self._fix(import_, group, 'lifecycle', text, field=group['field'], type=group['scope'], value=value)
+
     def fix_select(self, request, import_):
         group, info = self._group(request, import_)
         value = request.POST.get('value', '').strip()
@@ -495,7 +507,7 @@ class RowView(StepMixin, View):
 
     def current(self, request, import_, row):
         """{field: text} as the row has it now, with all fixes."""
-        import_type = get_type(import_.model._meta.label_lower)
+        import_type = get_type(import_.model._meta.label_lower, request.user)
         found = fixes.Fixes(import_.fixes)
         data = RowBuilder(import_, import_type, found, Masks(request.user, fixed=found.masks)).build(row)
         current = {}

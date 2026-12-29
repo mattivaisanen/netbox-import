@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.3.0 (2026-12-29)
+
+New:
+
+- With the NetBox Lifecycle plugin installed, a list of devices can have columns
+  with hardware lifecycle dates, such as the end of sale and the end of support.
+  They are saved on the device type. If the file has different dates for the same
+  device type, you select one.
+
+Changed:
+
+- Hardware lifecycles can be matched to existing ones and updated. The
+  manufacturer can be a column too, for models that several manufacturers have.
+- A changed value is always visible in the list on Check Rows.
+- A date that is not valid is shown with its value, and can be left blank when the
+  field is optional.
+
+Fixed:
+
+- Problems with single fields of a hardware lifecycle, such as a device type that
+  does not exist, are shown and can be corrected.
+
 ## 0.2.0 (2026-12-29)
 
 New:

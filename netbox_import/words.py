@@ -54,9 +54,25 @@ FIELDS = {
     'enabled': ('active', 'up', 'käytössä'),
     'u_height': ('height', 'rack height', 'units', 'korkeus'),
     'vrf': ('routing table',),
+    'end_of_sale': ('end of sales', 'end of sale date', 'eos', 'eos date', 'last order date', 'last day to order',
+                    'myynnin päättyminen', 'myynti päättyy'),
+    'end_of_maintenance': ('end of maintenance date', 'end of software maintenance', 'end of sw maintenance',
+                           'ylläpidon päättyminen', 'ylläpito päättyy'),
+    'end_of_security': ('end of security support', 'end of security updates', 'end of security fixes',
+                        'end of vulnerability support', 'last security update', 'tietoturvatuen päättyminen',
+                        'tietoturvapäivitykset päättyvät'),
+    'last_contract_attach': ('last contract attach date', 'end of new service attachment'),
+    'last_contract_renewal': ('last contract renewal date', 'end of service contract renewal'),
+    'end_of_support': ('end of support date', 'last date of support', 'last day of support', 'ldos', 'end of service',
+                       'end of service life', 'eosl', 'eos', 'eos date', 'eol', 'eol date', 'end of life',
+                       'end of life date', 'tuen päättyminen', 'tuki päättyy', 'elinkaaren loppu'),
     'latitude': ('lat', 'leveysaste'),
     'longitude': ('lon', 'lng', 'long', 'pituusaste'),
 }
+
+#: Column names that not everybody uses for the same thing. The user is asked to review their match.
+UNCLEAR = {'eos', 'eos date', 'eol', 'eol date', 'end of life', 'end of life date', 'end of service',
+           'elinkaaren loppu'}
 
 #: Choice value -> words used for it. Suggested, never applied without a click.
 CHOICES = {

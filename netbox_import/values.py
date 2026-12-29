@@ -88,6 +88,11 @@ def to_date(text, order=None):
     return f'{year}-{month:02}-{day:02}{rest}'
 
 
+def not_a_date(text):
+    """The message for a text that is not a date."""
+    return _('"{value}" is not a valid date.').format(value=text)
+
+
 #
 # Addresses
 #
