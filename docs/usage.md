@@ -82,6 +82,18 @@ Every correction can be undone. Files with more than 50 rows are checked in the
 background. This takes about 20 seconds for 500 devices with IP addresses.
 Correct all problems first, and then select **Check Again**.
 
+To see only the rows of one problem, select **Show Rows** next to it. The list of
+rows can also be filtered:
+
+- **Search** finds a row number, or text in any value of a row. Fields without
+  their own column are included.
+- The other fields list the values in the file, for example sites, roles and
+  statuses. **Blank** finds rows without a value.
+- The tabs show how many of the filtered rows are new or have problems.
+
+The filter only changes what is shown. **Import** always includes all rows that
+are ready.
+
 Select the pencil at the end of a row to edit its values. Select **Skip Row** to
 leave the row out of the import.
 

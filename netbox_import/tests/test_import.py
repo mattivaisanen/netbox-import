@@ -207,6 +207,35 @@ class FlowTest(ImportTestCase):
         address.refresh_from_db()
         self.assertEqual(address.assigned_object, interface)
 
+    def test_filter_rows(self):
+        import_, page = self.check(
+            ['sw-1', 'Birch Hall', 'Acme', 'Switch 24', 'Access', 'active', None, None, 'AB177'],
+            ['sw-2', 'Pine Yard', 'Acme', 'Switch 24', 'Access', 'active', None, None, 'AB177'],
+            ['sw-3', 'Pine Yard', 'Acme', 'Switch 24', 'Access', 'planned', None, None, None],
+            ['sw-4', 'Pine Yard', 'Acme', 'Switch 24', None, 'active', None, None, None],
+            headers=[*HEADERS, 'Serial'])
+        url = self.page('import_check', import_)
+
+        def numbers(**query):
+            return [item['row'].number for item in self.client.get(url, query).context['rows']]
+
+        # Every problem can show its rows, also one with a single row.
+        for group in page.context['groups']:
+            self.assertContains(page, f'?problem={group["key"]}#nbi-rows')
+        keys = {group['kind']: group['key'] for group in page.context['groups']}
+        self.assertEqual(numbers(problem=keys['duplicate']), [2, 3])
+        self.assertEqual(numbers(problem=keys['duplicate'], q='pine'), [3])
+        self.assertEqual(numbers(q='SW-3'), [4])
+        self.assertEqual(numbers(q='5'), [5])
+        self.assertEqual(numbers(**{'field-site': 'Pine Yard', 'field-status': 'Active'}), [3, 5])
+        self.assertEqual(numbers(**{'field-role': 'null'}), [5])
+        self.assertEqual(numbers(state='new', **{'field-site': 'Pine Yard'}), [4])
+        self.assertContains(self.client.get(url, {'q': 'nothing'}), 'No rows match the filter.')
+        # A corrected row leads back to the same list.
+        page = self.client.post(
+            self.page('import_row', import_, number=3), {'action': 'skip'}, headers={'referer': f'{url}?q=pine'})
+        self.assertRedirects(page, f'{url}?q=pine')
+
     def test_another_user_is_faster(self):
         """A name and an address that somebody else adds while the import is running."""
         import_, _page = self.check(*(

@@ -9,7 +9,7 @@ from django.views.generic import View
 from .. import jobs
 from ..choices import ImportStatusChoices, RowStateChoices
 from ..progress import get_progress
-from .shared import StepMixin, steps, subtitle
+from .shared import StepMixin, keep_filter, steps, subtitle
 
 
 class RunView(StepMixin, View):
@@ -63,5 +63,5 @@ class ProgressView(StepMixin, View):
             messages.error(request, import_.error)
         to_result = import_.has_written or import_.status == ImportStatusChoices.UNDONE
         response['HX-Redirect'] = import_.get_absolute_url() if to_result else \
-            reverse('plugins:netbox_import:import_check', args=[pk])
+            keep_filter(request, pk, reverse('plugins:netbox_import:import_check', args=[pk]))
         return response

@@ -59,6 +59,11 @@ def new_object(info, group):
     return additions.complete_data(info.model, value, group['details'].get('record') or {})
 
 
+def suggestions_title(count):
+    return ngettext('{count} value has a suggested correction', '{count} values have a suggested correction',
+                    count).format(count=count)
+
+
 def describe_suggestion(group, import_type):
     """A line in the list of suggestions: what the file says, and what it becomes."""
     info = import_type.fields[group['field']]
@@ -84,7 +89,7 @@ def describe_missing(field, groups, import_type):
         'add_label': str(meta.verbose_name_plural).title(), 'text': text, 'can_blank': not info.required,
         'title': _('{count} {type} do not exist').format(count=len(distinct(groups)), type=meta.verbose_name_plural),
         'names': [(', '.join(filter(None, group['scope'])), group['details'].get('current') or group['value'],
-                   group['rows']) for group in groups],
+                   group['rows'], group['key']) for group in groups],
         'name': capfirst(str(meta.verbose_name)),
     }
 

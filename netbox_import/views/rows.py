@@ -12,6 +12,7 @@ from ..choices import RowStateChoices
 from ..groups import describe
 from ..import_types import get_type
 from ..masks import FROM_PREFIX, SINGLE_HOST
+from ..rowfilter import STATES, RowFilter
 from ..runner import ONLY_NEW
 from .run import progress_context
 from .shared import StepMixin, check, steps, subtitle
@@ -21,7 +22,6 @@ ROWS_PER_PAGE = 50
 MAX_SHOWN = 8
 #: Problems shown at first. A file with more has usually one cause, such as a wrong column.
 MAX_GROUPS = 20
-#: Rows looked at to match the columns.
 
 
 class CheckView(StepMixin, View):
@@ -57,29 +57,26 @@ class CheckView(StepMixin, View):
                                               extra=[('', _('Select a value'))])
 
         state = request.GET.get('state', '')
-        key = request.GET.get('problem', '')
-        rows = import_.rows.all()
-        states = {
-            'new': [RowStateChoices.NEW], 'change': [RowStateChoices.CHANGE], 'same': [RowStateChoices.SAME],
-            'problem': [RowStateChoices.PROBLEM], 'skipped': [RowStateChoices.SKIPPED], 'done': RowStateChoices.DONE,
-        }
-        if state in states:
-            rows = rows.filter(state__in=states[state])
-        shown_group = next((describe(group, import_type, request.user) for group in found if group['key'] == key), None)
-        if shown_group:
-            rows = rows.filter(problems__contains=[{'key': key}])
-        page = Paginator(rows, ROWS_PER_PAGE).get_page(request.GET.get('page'))
+        problem, keys, field = find_problem(
+            request.GET.get('problem', ''), found, suggested, missing, import_type, request.user)
+        row_filter = RowFilter(import_, import_type, request.GET, keys)
+        page = Paginator(row_filter.rows(import_, state), ROWS_PER_PAGE).get_page(request.GET.get('page'))
         names = {name for row in page for name in row.preview}
         names |= {item['field'] for row in page for item in row.problems if item['field'] in import_type.fields}
-        names = import_type.column_order(names - {'comments', 'manufacturer', 'slug'})[:MAX_SHOWN]
-        labels = [(_('All'), '', sum(counts.values()), 'secondary')]
+        names = import_type.column_order(names - {'comments', 'manufacturer', 'slug'})
+        if field in names[MAX_SHOWN:]:
+            # The rows of one problem are of little use without the column that the problem is about.
+            names = [*names[:MAX_SHOWN - 1], field]
+        names = names[:MAX_SHOWN]
+        labels = [(_('All'), '', row_filter.count(), 'secondary')]
         for label, name, color in (
             (_('New'), 'new', 'secondary'), (_('Change'), 'change', 'secondary'), (_('No Change'), 'same', 'secondary'),
             (_('Problems'), 'problem', 'red'), (_('Skipped'), 'skipped', 'secondary'),
             (_('Imported'), 'done', 'secondary'),
         ):
-            count = sum(counts.get(value, 0) for value in states[name])
-            if count or name in ('new', 'problem'):
+            # The filter changes the numbers, but not which tabs there are.
+            if name in ('new', 'problem', state) or any(counts.get(value) for value in STATES[name]):
+                count = row_filter.count(name)
                 labels.append((label, name, count, color if count else 'secondary'))
         new, change = counts.get(RowStateChoices.NEW, 0), counts.get(RowStateChoices.CHANGE, 0)
         return {
@@ -87,12 +84,14 @@ class CheckView(StepMixin, View):
             'groups': groups, 'single_count': len(single), 'has_problems': bool(found),
             'group_count': len(single) + len(suggested) + len(missing),
             'suggested': [bulk.describe_suggestion(group, import_type) for group in suggested],
-            'missing': [bulk.describe_missing(field, items, import_type) for field, items in missing.items()],
+            'suggested_title': bulk.suggestions_title(len(suggested)),
+            'missing': [bulk.describe_missing(name, items, import_type) for name, items in missing.items()],
             'fixes': bulk.bundles(import_.fixes),
             'notes': describe_notes(import_, import_type),
             'no_prefix': ', '.join(result.get('no_prefix', {})),
             'mask_count': result.get('notes', {}).get(SINGLE_HOST, 0), 'mask_lengths': range(8, 33),
-            'tabs': labels, 'state': state, 'shown_group': shown_group, 'page': page,
+            'tabs': labels, 'state': state, 'shown_problem': problem, 'page': page,
+            'search': row_filter.search, 'filters': row_filter.selects(), 'is_filtered': row_filter.is_active,
             'page_numbers': list(page.paginator.get_elided_page_range(page.number, on_each_side=2, on_ends=1)),
             'columns': [(name, import_type.fields[name].label) for name in names],
             'rows': [shown_row(row, names) for row in page],
@@ -101,6 +100,24 @@ class CheckView(StepMixin, View):
             'summary': describe_plan(import_type, new, change),
             'needs_approval': approvals.is_active(),
         }
+
+
+def find_problem(name, found, suggested, missing, import_type, user):
+    """
+    (title, keys, field) of the problem in the address. It is one group, the
+    list of suggestions, or a list of missing objects such as missing-rack.
+    Without a problem, or when it has been solved, all three are None.
+    """
+    if name == 'suggested' and suggested:
+        return bulk.suggestions_title(len(suggested)), {group['key'] for group in suggested}, None
+    field = name.removeprefix('missing-')
+    if field != name and field in missing:
+        title = bulk.describe_missing(field, missing[field], import_type)['title']
+        return title, {group['key'] for group in missing[field]}, field
+    for group in found:
+        if group['key'] == name:
+            return describe(group, import_type, user)['title'], {name}, group['field']
+    return None, None, None
 
 
 def shown_row(row, names):

@@ -8,6 +8,7 @@
       <div class="text-secondary">{{ item.text }}</div>
     </div>
     <div class="btn-list">
+      <a class="btn btn-outline-primary" href="?problem=missing-{{ item.field }}#nbi-rows">{% trans "Show Rows" %}</a>
       <button type="submit" name="action" value="addall:{{ item.field }}" class="btn btn-outline-primary">{% blocktrans with count=item.count name=item.add_label %}Add {{ count }} {{ name }}{% endblocktrans %}</button>
       {% if item.can_blank %}<button type="submit" name="action" value="blankall:{{ item.field }}" class="btn btn-outline-primary">{% trans "Leave Blank" %}</button>{% endif %}
     </div>
@@ -16,7 +17,7 @@
     <summary class="text-secondary">{% trans "Show details" %}</summary>
     <div class="nbi-list"><table class="table table-sm mb-0">
       <thead><tr><th scope="col">{{ item.name }}</th><th scope="col">{% trans "Belongs to" %}</th><th scope="col">{% trans "Rows" %}</th></tr></thead>
-      <tbody>{% for scope, name, rows in item.names %}<tr><td class="nbi-cell">{{ name }}</td><td>{{ scope|default:"—" }}</td><td>{{ rows }}</td></tr>{% endfor %}</tbody>
+      <tbody>{% for scope, name, rows, key in item.names %}<tr><td class="nbi-cell">{{ name }}</td><td>{{ scope|default:"—" }}</td><td><a href="?problem={{ key }}#nbi-rows">{{ rows }}</a></td></tr>{% endfor %}</tbody>
     </table></div>
   </details>
 </div>

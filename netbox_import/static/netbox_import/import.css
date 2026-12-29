@@ -11,6 +11,12 @@
 .nbi-beside { min-height: calc(2em * var(--tblr-body-line-height)); }
 .nbi-select { min-width: 12rem; }
 .nbi-table td { vertical-align: middle; }
+/* The filter above the rows: as many fields side by side as fit. Long values are cut, so that all have one height. */
+.nbi-filter { display: grid; grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr)); gap: .75rem; align-items: end; }
+.nbi-filter > * { min-width: 0; }
+.nbi-filter-search { grid-column: span 2; }
+.nbi-filter .ts-control { flex-wrap: nowrap; }
+.nbi-filter .ts-control > .item { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Long lists inside a problem scroll, so that the next problem stays in reach. */
 .nbi-list { max-height: 24rem; overflow: auto; }
 .nbi-cell { max-width: 20rem; overflow-wrap: break-word; }

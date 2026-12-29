@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+New:
+
+- The rows on Check Rows can be searched, and filtered by values such as site,
+  role and status.
+- **Show Rows** is available for every problem, also when it affects only a few
+  rows.
+- The filter is kept when a row is edited or a problem is corrected.
+
 ## 0.1.1 (2026-12-29)
 
 Fixed:
