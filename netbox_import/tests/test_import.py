@@ -218,6 +218,32 @@ class FlowTest(ImportTestCase):
         self.assertEqual(
             dict(Device.objects.values_list('name', 'role__name')), {'sw-1': 'Access', 'sw-2': 'Core'})
 
+    def test_value_for_every_row(self):
+        old = Device.objects.create(name='sw-1', site=self.site, device_type=self.device_type, role=self.role)
+        other = DeviceRole.objects.create(name='Core', slug='core')
+        headers = ['Name', 'Manufacturer', 'Model', 'Status', 'Role']
+        rows = [['sw-1', 'Acme', 'Switch 24', 'Active', ''], ['sw-2', 'Acme', 'Switch 24', 'Active', ''],
+                ['sw-3', 'Acme', 'Switch 24', 'Active', 'Access']]
+        values = {'constant': ['site', 'role', 'description'], 'constant-role': 'Core', 'constant-description': 'New'}
+        # A field without a value is reported, and the others keep theirs.
+        import_, page = self.check(*rows, headers=headers, **values)
+        self.assertContains(page, 'Enter a value for Site')
+        self.assertContains(page, '<option value="Core" selected>')
+        self.assertFalse(import_.is_checked)
+        import_, page = self.check(*rows, headers=headers, **values, **{'constant-site': 'Birch Hall'})
+        line = self.client.get(self.page('import_constant', import_), {'constant': 'site'})
+        self.assertContains(line, 'name="constant-site"')
+        # What is cleared in Edit Row stays blank.
+        row = import_.rows.order_by('number').last()
+        self.client.post(self.page('import_row', import_, number=row.number), {'field-description': ''}, follow=True)
+        self.import_rows(import_)
+        old.refresh_from_db()
+        # Without a column, existing objects get the value too. With one, they keep their own.
+        self.assertEqual((old.description, old.role), ('New', self.role))
+        new, edited = Device.objects.get(name='sw-2'), Device.objects.get(name='sw-3')
+        self.assertEqual((new.site, new.role, new.description), (self.site, other, 'New'))
+        self.assertEqual((edited.site, edited.role, edited.description), (self.site, self.role, ''))
+
     def test_new_device_type_is_saved_with_the_import(self):
         import_, page = self.check(['hub-1', 'Birch Hall', 'Newco', 'Hub 9', 'Access', 'active', None, None])
         group = page.context['groups'][0]

@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.8.0 (2026-12-29)
+
+Changed:
+
+- "Values For All Rows" on Match Columns is now a card of its own below the columns,
+  called "Add Values to Every Row". **Add Field** adds a line with a field and its
+  value. Each line shows which rows get the value.
+- If the file has a column for the selected field, the value is used for the blank
+  cells. Existing objects keep the value that they have in NetBox.
+
+Fixed:
+
+- Selecting a field under "Values For All Rows" had no effect, because the field for
+  the value did not appear.
+- A value for every row no longer replaces a field that was cleared in Edit Row.
+
 ## 0.7.0 (2026-12-29)
 
 New:

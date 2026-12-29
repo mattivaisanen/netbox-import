@@ -1,6 +1,20 @@
 {% load i18n %}
-<div class="nbi-constant d-flex gap-2 align-items-end mb-3">
-  <input type="hidden" name="constant" value="{{ input.field }}">
-  <div class="nbi-grow">{% include 'netbox_import/inc/input.html' %}</div>
-  <button type="button" class="btn btn-outline-danger align-self-start mt-4" data-nbi-remove=".nbi-constant" aria-label="{% blocktrans with name=input.label %}Remove {{ name }}{% endblocktrans %}"><i class="mdi mdi-trash-can-outline" aria-hidden="true"></i></button>
-</div>
+{% comment %}One line under "Add Values to Every Row". Selecting a field loads the line again, with the input for its value.{% endcomment %}
+<tr class="nbi-constant" data-nbi-constant="{{ input.field }}">
+  <td class="nbi-column" colspan="2">
+    <select name="constant" class="form-select" aria-label="{% trans "NetBox field" %}" hx-get="{% url 'plugins:netbox_import:import_constant' pk=import.pk %}" hx-trigger="change" hx-target="closest tr" hx-swap="outerHTML">
+      <option value="">{% trans "Select a field" %}</option>
+      {% for heading, fields in value_groups %}{% if heading %}<optgroup label="{{ heading }}">{% endif %}{% for field in fields %}<option value="{{ field.name }}"{% if field.name == input.field %} selected{% endif %}>{{ field.label }}</option>{% endfor %}{% if heading %}</optgroup>{% endif %}{% endfor %}
+    </select>
+  </td>
+  <td class="nbi-column">{% if input %}{% include 'netbox_import/inc/input.html' with bare=True %}{% else %}<select class="form-select" aria-label="{% trans "Value" %}" disabled><option>{% trans "Select a field first" %}</option></select>{% endif %}</td>
+  <td>
+    <div class="d-flex justify-content-between align-items-center gap-2">
+      {% if input %}
+        <span data-nbi-lacks="{{ input.field }}">{% trans "All rows" %}</span>
+        <span data-nbi-needs="{{ input.field }}" title="{% blocktrans with name=input.plural %}Existing {{ name }} keep the value that they have in NetBox.{% endblocktrans %}" hidden>{% trans "Blank cells" %}</span>
+      {% else %}<span class="text-secondary">—</span>{% endif %}
+      <button type="button" class="btn btn-outline-danger nbi-beside" data-nbi-remove=".nbi-constant" aria-label="{% if input %}{% blocktrans with name=input.label %}Remove {{ name }}{% endblocktrans %}{% else %}{% trans "Remove" %}{% endif %}"><i class="mdi mdi-trash-can-outline" aria-hidden="true"></i></button>
+    </div>
+  </td>
+</tr>
