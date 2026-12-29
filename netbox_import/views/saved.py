@@ -8,7 +8,7 @@ from netbox.object_actions import BulkDelete
 from netbox.views import generic
 from utilities.views import ConditionalLoginRequiredMixin, register_model_view
 
-from .. import filtersets, forms, tables
+from .. import cleanup, filtersets, forms, tables
 from ..import_types import get_type
 from ..models import SavedMatch
 
@@ -30,6 +30,7 @@ class SavedMatchEditView(ConditionalLoginRequiredMixin, View):
         model = saved.object_type.model_class()
         import_type = get_type(model._meta.label_lower) if model else None
         fields = import_type.fields if import_type else {}
+        rules = saved.options.get('cleanup', {})
         labels = {name: info.label for name, info in fields.items()}
 
         def shown(item):
@@ -38,7 +39,8 @@ class SavedMatchEditView(ConditionalLoginRequiredMixin, View):
 
         return render(request, self.template_name, {
             'object': saved, 'form': form, 'type_name': tables.type_name(saved.object_type),
-            'columns': [(header, labels.get(name)) for header, name in saved.columns.items()],
+            'columns': [(header, labels.get(name), cleanup.describe(rules.get(name, {})))
+                        for header, name in saved.columns.items()],
             'values': [(index, labels.get(item['field'], item['field']), item['value'],
                         shown(item)) for index, item in enumerate(saved.values)],
         })

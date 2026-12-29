@@ -63,17 +63,41 @@
 
   // Step 2: options that depend on a field are shown only when a column is matched to it.
   const columns = document.querySelector('[data-nbi-columns]');
+  // The settings behind the gear of a column. A line below the sample values says what is selected.
+  const updateCleanUp = (row, matched) => {
+    const part = name => row.querySelector(`[data-nbi-${name}]`);
+    const field = row.querySelector('select[name^="column-"]').value;
+    const has = list => columns.dataset[list].split(' ').includes(field);
+    const domain = part('domain');
+    const fullName = part('full-name');
+    part('clean').classList.toggle('invisible', !has('nbiCase'));
+    if (domain) domain.hidden = !has('nbiDomains');
+    if (fullName) {
+      fullName.hidden = field !== 'name' || matched.has('mgmt_dns');
+      fullName.querySelector('input').disabled = !domain.querySelector('input').checked;
+    }
+    const selected = [part('clean').querySelector('select').selectedOptions[0]?.dataset.nbiShort];
+    for (const label of part('clean').querySelectorAll('label.form-check')) {
+      const input = label.querySelector('input');
+      if (input.checked && !input.disabled && !label.closest('[hidden]')) selected.push(input.dataset.nbiShort);
+    }
+    const text = selected.filter(Boolean).join(', ');
+    part('clean-text').textContent = text.charAt(0).toUpperCase() + text.slice(1);
+    part('clean-text').hidden = !text || !has('nbiCase');
+  };
   const update = () => {
-    const matched = new Set([...columns.querySelectorAll('select')].map(select => select.value));
+    const matched = new Set([...columns.querySelectorAll('select[name^="column-"]')].map(select => select.value));
     for (const part of document.querySelectorAll('[data-nbi-needs]')) {
       part.hidden = !('nbiAlways' in part.dataset) && !part.dataset.nbiNeeds.split(' ').some(name => matched.has(name));
     }
     for (const part of document.querySelectorAll('[data-nbi-lacks]')) {
       part.hidden = matched.has(part.dataset.nbiLacks);
     }
+    for (const row of columns.querySelectorAll('tbody tr')) updateCleanUp(row, matched);
   };
   if (columns) {
     columns.addEventListener('change', event => {
+      if (!event.target.name.startsWith('column-')) return update();
       const row = event.target.closest('tr');
       const value = event.target.value;
       const state = value === 'comments' ? 'comments' : value ? 'matched' : 'ignored';

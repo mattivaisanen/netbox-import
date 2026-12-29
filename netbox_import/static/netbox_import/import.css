@@ -22,7 +22,10 @@
 .nbi-bar { position: sticky; top: 0; z-index: 3; background-color: var(--tblr-bg-surface); }
 @media (min-width: 992px) { .nbi-bar { top: 3.5rem; } } /* below NetBox's own bar with the search field */
 .nbi-cell { max-width: 20rem; overflow-wrap: break-word; }
-.nbi-column { min-width: 14rem; }
+.nbi-clean { width: 20rem; max-width: calc(100vw - 4rem); }
+/* As text and after a word joiner, so that it never wraps to a line of its own. */
+.nbi-asterisk::before { display: inline; }
+.nbi-asterisk { font-size: .625rem; vertical-align: super; cursor: help; }
 /* This table never scrolls sideways, because a scrolling table cuts off the lists of fields that open inside it. */
 .nbi-columns .nbi-cell { overflow-wrap: anywhere; }
 /* The tables on Match Columns share these widths, so that their lists have one size and stand below each other:
@@ -34,6 +37,8 @@
   .nbi-grid col:nth-child(3) { width: 39%; }
   .nbi-grid col:nth-child(4) { width: 22%; }
 }
+/* A button with only an icon is as wide as it is high. */
+.nbi-grid .btn-icon { width: calc(2em * var(--tblr-body-line-height)); }
 /* A skipped row is gray, also its problems. Its buttons are not, because they still work. */
 .nbi-skipped > td { background-color: var(--tblr-bg-surface-secondary); }
 .nbi-skipped > .nbi-cell, .nbi-skipped > .nbi-cell * { color: var(--tblr-secondary) !important; }

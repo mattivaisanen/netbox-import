@@ -29,7 +29,7 @@
         <h2 class="card-header"><span>{% trans "Columns" %} <span class="badge text-bg-secondary ms-1">{{ columns|length }}</span></span></h2>
         <div class="table-responsive"><table class="table table-hover object-list">
           <thead><tr><th scope="col">{% trans "Column In File" %}</th><th scope="col">{% trans "NetBox Field" %}</th></tr></thead>
-          <tbody>{% for header, label in columns %}<tr><td class="text-break">{{ header|default:"—" }}</td><td>{% if label %}{{ label }}{% else %}<span class="text-secondary">{% trans "Not imported" %}</span>{% endif %}</td></tr>{% endfor %}</tbody>
+          <tbody>{% for header, label, cleaned in columns %}<tr><td class="text-break">{{ header|default:"—" }}</td><td>{% if label %}{{ label }}{% if cleaned %} <span class="text-secondary">({{ cleaned }})</span>{% endif %}{% else %}<span class="text-secondary">{% trans "Not imported" %}</span>{% endif %}</td></tr>{% endfor %}</tbody>
         </table></div>
       </div>
     </div>

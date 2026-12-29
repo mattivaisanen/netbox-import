@@ -24,6 +24,9 @@ without reformatting them first.
 - **Handles untidy lists.** Different spellings are corrected together, remarks in
   the wrong column are moved to Comments, and MAC addresses are read in all
   common formats.
+- **Cleans up names and serial numbers.** Domains can be removed from device names,
+  and names, serial numbers and similar values can be changed to uppercase or
+  lowercase.
 - **Creates missing objects**, such as sites, roles, manufacturers and device
   types, as part of the import.
 - **Includes the NetBox device type library.** New device types are found by model
@@ -60,7 +63,7 @@ sent to other services.
 In NetBox's Python environment:
 
 ```bash
-pip install git+https://github.com/mattivaisanen/netbox-import.git@v0.7.0
+pip install git+https://github.com/mattivaisanen/netbox-import.git@v0.9.0
 ```
 
 Add it to `configuration.py`:

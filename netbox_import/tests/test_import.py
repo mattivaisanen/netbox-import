@@ -30,6 +30,7 @@ from netbox.views.generic import BulkImportView
 from users.models import ObjectPermission, User
 from virtualization.models import Cluster, ClusterType, VirtualMachine
 
+from .. import fixes
 from ..columns import guess_type, suggest
 from ..import_types import get_type
 from ..jobs import job_request
@@ -683,6 +684,72 @@ class DnsNameTest(ImportTestCase):
         import_, _page = self.check(self.row('sw-1', None, 'new.example.com'), headers=self.headers)
         self.assertEqual(import_.rows.get().state, 'problem')
         self.assertNotIn('old.example.com', str(import_.rows.get().preview))
+
+class CleanUpTest(ImportTestCase):
+    """Domains are removed and capitals are changed, as selected for each column."""
+    headers = ['Name', 'Serial', 'Site', 'Manufacturer', 'Model', 'Role', 'Status', 'IP']
+
+    def row(self, name, serial=None, ip=None, site='Birch Hall'):
+        return [name, serial, site, 'Acme', 'Switch 24', 'Access', 'active', ip]
+
+    def test_clean_up(self):
+        self.device('sw-2', serial='abc2')
+        self.device('sw-3.example.com')  # imported earlier, with its domain
+        rows = [self.row('sw-1.lab.example.com', 'abc1', '192.0.2.1'), self.row('sw-2.example.com', 'abc2'),
+                self.row('sw-3.example.com'), self.row('192.0.2.4'), self.row('sw-5 v1.2', 'ask reception')]
+        options = {'case-0': 'upper', 'domain-0': 'on', 'dns-0': 'on', 'case-1': 'upper'}
+        import_, page = self.check(*rows, headers=self.headers, **options)
+        self.assertEqual([row.state for row in import_.rows.all()], ['new', 'change', 'change', 'new', 'problem'])
+        # An asterisk stands for a name that differs only by the clean-up. The old name is not crossed out.
+        self.assertContains(page, 'In NetBox: sw-3.example.com')
+        self.assertNotContains(page, 'line-through">sw-')
+        # A value from Edit Rows is used as it is.
+        import_.fixes = [*import_.fixes, fixes.make('edit', to={'serial': 'Abc-2'}, text='', rows=[3])]
+        import_.save()
+        # A remark is moved to Comments as it is in the file.
+        self.fix(import_, 'remark:comments', page.context['groups'][0]['key'])
+        # A name that is typed is used as it is, and the DNS name is still the one in the file.
+        self.client.post(self.page('import_row', import_, number=2), {'action': 'save', 'field-name': 'Core-1'})
+        self.import_rows(import_)
+        self.assertEqual(set(Device.objects.values_list('name', 'serial')), {
+            ('Core-1', 'ABC1'), ('SW-2', 'Abc-2'), ('SW-3', ''), ('192.0.2.4', ''), ('SW-5 V1.2', '')})
+        self.assertEqual(IPAddress.objects.get().dns_name, 'sw-1.lab.example.com')
+        self.assertIn('ask reception', Device.objects.get(name='SW-5 V1.2').comments)
+
+        # The choice is remembered for the next file, and nothing changes without it.
+        saved = SavedMatch.objects.get()
+        self.assertEqual(saved.options['cleanup'], {
+            'name': {'case': 'upper', 'domain': True, 'dns': True}, 'serial': {'case': 'upper'}})
+        self.assertContains(self.client.get(saved.get_absolute_url()), 'uppercase, no domain')
+        again, _page = self.check(self.row('sw-9.example.com', 'abc9'), headers=self.headers)
+        self.assertEqual(again.rows.get().preview['name']['text'], 'sw-9.example.com')
+
+    def test_same_name_after_the_clean_up(self):
+        import_, page = self.check(
+            self.row('sw-1.a.example.com'), self.row('sw-1.b.example.com'),
+            self.row('sw-1.c.example.com', site='Pine Yard'),
+            headers=self.headers, **{'domain-0': 'on'})
+        self.assertEqual([row.state for row in import_.rows.all()], ['problem', 'problem', 'new'])
+        self.assertIn('"sw-1.a.example.com", "sw-1.b.example.com"', page.context['groups'][0]['text'])
+
+    def test_match_by_serial_number(self):
+        device = self.device('sw-1', serial='abc1')
+        import_, _page = self.check(self.row('sw-1', 'Abc1'), headers=self.headers, match_by='serial',
+                                    **{'case-1': 'upper'})
+        self.import_rows(import_)
+        device.refresh_from_db()
+        self.assertEqual((device.serial, Device.objects.count()), ('ABC1', 1))
+
+    def test_device_of_an_interface(self):
+        device = self.device('SW-1')
+        rows = [['sw-1.example.com', 'Eth1', 'other', 'on']]
+        import_, _page = self.check(
+            *rows, headers=['Device', 'Name', 'Type', 'Label'], label='dcim.interface',
+            **{'case-0': 'upper', 'domain-0': 'on', 'domain-1': 'on'})
+        self.assertEqual(import_.options['cleanup'], {'device': {'case': 'upper', 'domain': True}})
+        self.import_rows(import_)
+        self.assertEqual(Interface.objects.get().device, device)
+
 
 class FileTest(ImportTestCase):
     def test_finnish_csv(self):

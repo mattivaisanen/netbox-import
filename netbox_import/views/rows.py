@@ -7,7 +7,7 @@ from django.utils.translation import gettext as _
 from django.utils.translation import ngettext
 from django.views.generic import View
 
-from .. import additions, approvals, bulk, exports, inputs
+from .. import additions, approvals, bulk, cleanup, exports, inputs
 from ..choices import RowStateChoices
 from ..fixes import Fixes
 from ..groups import describe
@@ -81,6 +81,8 @@ class CheckView(StepMixin, View):
         names = with_changes(names, rows, field)
         names = [name for name in columns if name in import_type.fields] or names
         skipped = Fixes(import_.fixes).skipped
+        shown_rows = [{**shown_row(row, names, skipped, import_.options.get('cleanup', {})),
+                       'file_columns': file_columns(import_, import_type, row)} for row in rows]
         labels = [(_('All'), '', row_filter.count(), 'secondary')]
         for label, name, color in (
             (_('New'), 'new', 'secondary'), (_('Change'), 'change', 'secondary'), (_('No Change'), 'same', 'secondary'),
@@ -114,8 +116,8 @@ class CheckView(StepMixin, View):
             'edit_count': len(row_filter.to_edit(state)),
             'page_numbers': list(page.paginator.get_elided_page_range(page.number, on_each_side=2, on_ends=1)),
             'columns': [(name, import_type.fields[name].label) for name in names],
-            'rows': [{**shown_row(row, names, skipped), 'file_columns': file_columns(import_, import_type, row)}
-                     for row in rows],
+            'rows': shown_rows,
+            'has_cleaned': any(cell['is_cleaned'] for item in shown_rows for cell in item['cells']),
             'new': new, 'change': change, 'ready': new + change,
             'left': counts.get(RowStateChoices.PROBLEM, 0) + counts.get(RowStateChoices.UNCHECKED, 0),
             'summary': describe_plan(import_type, new, change),
@@ -174,8 +176,11 @@ def find_problem(name, found, suggested, in_library, missing, import_type, user)
     return None, None, None
 
 
-def shown_row(row, names, skipped):
-    """A row for the page: its state, its buttons and one cell for every column. skipped: rows left out by a fix."""
+def shown_row(row, names, skipped, rules):
+    """A row for the page: its state, its buttons and one cell for every column. skipped: rows left out by a fix.
+
+    rules: the clean-up of step 2. What only it changes gets an asterisk instead of the old value.
+    """
     bad = {item['field'] for item in row.problems}
     remarks = {
         FROM_PREFIX: _('Mask from prefix'), SINGLE_HOST: _('No matching prefix'),
@@ -188,6 +193,7 @@ def shown_row(row, names, skipped):
     for name in names:
         shown = row.preview.get(name, {})
         cells.append({
+            'is_cleaned': cleanup.is_same(rules.get(name), shown.get('old'), shown.get('text', '')),
             'text': shown.get('text', ''), 'old': shown.get('old'), 'changed': 'old' in shown,
             'interface': shown.get('interface'),
             'remark': remarks.get(shown.get('note')), 'attention': shown.get('note') == SINGLE_HOST,

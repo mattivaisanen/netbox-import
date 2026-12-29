@@ -57,6 +57,29 @@ If the values clearly belong to another field than the column name suggests, suc
 as MAC addresses in a column called "Serial", the plugin suggests that field and
 shows a warning. Check these columns before you continue.
 
+### Clean up names and serial numbers
+
+Select the button with the gear next to a field to change its values. The selected
+changes are listed below the sample values. They are remembered
+together with the matches.
+
+| Setting | Fields | Result |
+| --- | --- | --- |
+| Change to uppercase, Change to lowercase | Names, serial numbers, asset tags and other short texts | `sw-1` becomes `SW-1` |
+| Remove the domain | Names of devices and virtual machines, if the column has names with a domain | `sw-1.example.com` becomes `sw-1` |
+| Save the full name as the DNS name | The same, if no column is matched to the DNS name | See [DNS names](#dns-names) |
+
+- Check Rows shows the values after the change. A value that you enter in **Edit Row**
+  or **Edit Selected Rows** is used as you type it.
+- Devices in NetBox are found also when their name has the domain, or differs only in
+  uppercase and lowercase. They are then renamed. Check Rows shows an asterisk after the
+  new name. Point to it to see the name in NetBox.
+- If two rows have the same name after the change, they are listed as a problem with
+  their names in the file.
+- IP addresses and names without a domain are not shortened.
+
+### Add values to every row
+
 **Add Values to Every Row** is for information that is not in the file, such as one
 status for all rows. Select **Add Field**, then a field and its value. **Applies To**
 shows which rows get the value:
@@ -68,7 +91,7 @@ shows which rows get the value:
 
 A row that was changed in **Edit Row** keeps the changed value, also when it is blank.
 
-The other settings on the page:
+### Other settings
 
 - **Existing Devices**, or the name of the type that you import, sets how
   existing objects are matched, and whether they are updated or skipped.

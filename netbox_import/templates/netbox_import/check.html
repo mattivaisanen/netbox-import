@@ -166,7 +166,8 @@
             <td><span class="badge text-bg-{{ item.row.get_state_color }}">{{ item.row.get_state_display }}</span></td>
             {% for cell in item.cells %}
               <td class="nbi-cell">
-                {% if cell.changed %}<span class="text-secondary text-decoration-line-through">{{ cell.old|default:"—"|truncatechars:60 }}</span> <span class="fw-bold">{{ cell.text|default:"—"|truncatechars:60 }}</span>
+                {% if cell.is_cleaned %}{{ cell.text|truncatechars:60 }}&#8288;<i class="mdi mdi-asterisk text-primary ms-1 nbi-asterisk" title="{% blocktrans with name=cell.old %}In NetBox: {{ name }}{% endblocktrans %}" aria-hidden="true"></i><span class="visually-hidden">{% blocktrans with name=cell.old %}In NetBox: {{ name }}{% endblocktrans %}</span>
+                {% elif cell.changed %}<span class="text-secondary text-decoration-line-through">{{ cell.old|default:"—"|truncatechars:60 }}</span> <span class="fw-bold">{{ cell.text|default:"—"|truncatechars:60 }}</span>
                 {% elif cell.bad %}<span class="text-danger fw-bold"><i class="mdi mdi-alert" aria-hidden="true"></i> {{ cell.text|truncatechars:60 }}{% if not cell.text %}{% trans "Missing" %}{% endif %}</span>
                 {% else %}{{ cell.text|default:"—"|truncatechars:60 }}{% endif %}
                 {% if cell.interface %}<div class="small text-secondary">{% blocktrans with name=cell.interface %}Interface: {{ name }}{% endblocktrans %}</div>{% endif %}
@@ -193,6 +194,9 @@
       </tbody>
     </table>
   </div>
+  {% if has_cleaned %}
+    <div id="nbi-cleaned" class="card-footer text-secondary"><i class="mdi mdi-asterisk text-primary me-1 nbi-asterisk" aria-hidden="true"></i>{% trans "Only the letter case or the domain changes. Point to the asterisk to see the value in NetBox." %}</div>
+  {% endif %}
   {% if page.paginator.num_pages > 1 %}
     <div id="nbi-pages" class="card-footer d-flex flex-wrap justify-content-between align-items-center gap-2">
       <span class="text-secondary">{% blocktrans with first=page.start_index last=page.end_index total=page.paginator.count %}{{ first }} to {{ last }} of {{ total }}{% endblocktrans %}</span>
