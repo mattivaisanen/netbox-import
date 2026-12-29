@@ -133,6 +133,10 @@ class FlowTest(ImportTestCase):
                 page = self.client.post(url, {'action': 'skip'}, headers=shown, follow=True)
                 self.assertEqual(page.context['state'], 'problem')  # still the same part of the list
                 self.assertEqual([item['row'].number for item in page.context['rows']], [3])
+                # The script asks for the same rows again, so that nothing moves. Links must not repeat that.
+                page = self.client.get(self.page('import_check', import_), {'state': 'problem', 'rows': '2,3,x'})
+                self.assertEqual([item['row'].number for item in page.context['rows']], [2, 3])
+                self.assertNotContains(page, 'rows=')
                 page = self.client.get(self.page('import_check', import_), {'state': 'skipped'})
                 self.assertContains(page, 'Include row 2')
                 self.client.post(url, {'action': 'use'})

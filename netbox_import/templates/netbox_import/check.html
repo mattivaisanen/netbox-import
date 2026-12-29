@@ -5,26 +5,26 @@
 {% block intro %}{{ subtitle }}. {% if import.has_written %}{% trans "Rows that have already been imported are not changed." %}{% else %}{% trans "Nothing is saved to NetBox yet." %}{% endif %}{% endblock %}
 
 {% block content %}
-{# Loads the part below again after a row was skipped, without moving the page. #}
-<div data-nbi-refresh hx-get="{{ request.get_full_path }}" hx-trigger="nbi-refresh" hx-target="#nbi-check" hx-select="#nbi-check" hx-swap="outerHTML"></div>
+{# Loads the part below again after a row was skipped. import.js then changes only what is different. #}
+<div data-nbi-refresh hx-get="{{ request.path }}?{{ request.GET.urlencode }}" hx-trigger="nbi-refresh" hx-target="#nbi-next" hx-select="#nbi-check" hx-swap="innerHTML"></div>
 <div id="nbi-check">
 {% if import.error %}<div class="alert alert-danger" role="alert">{{ import.error }}</div>{% endif %}
 
 {% if not import.is_checked %}
-  <div class="alert alert-info d-flex flex-wrap justify-content-between align-items-center gap-2" role="status">
+  <div data-nbi-key="status" class="alert alert-info d-flex flex-wrap justify-content-between align-items-center gap-2" role="status">
     <div class="nbi-grow">{% trans "Changes have been made since the last check. When you have corrected the problems, check the rows again." %}</div>
     <form method="post" action="{% url 'plugins:netbox_import:import_fix' pk=import.pk %}" data-nbi-once>{% csrf_token %}
       <button type="submit" name="action" value="check" class="btn btn-primary">{% trans "Check Again" %}</button>
     </form>
   </div>
 {% elif not has_problems and ready %}
-  <div class="alert alert-success d-flex gap-2" role="status"><i class="mdi mdi-check-circle fs-2" aria-hidden="true"></i><div>{% trans "All rows are ready to import." %}</div></div>
+  <div data-nbi-key="status" class="alert alert-success d-flex gap-2" role="status"><i class="mdi mdi-check-circle fs-2" aria-hidden="true"></i><div>{% trans "All rows are ready to import." %}</div></div>
 {% elif not has_problems and not left %}
-  <div class="alert alert-info d-flex gap-2" role="status"><i class="mdi mdi-information-outline fs-2" aria-hidden="true"></i><div>{% trans "There is nothing to import. All rows already match NetBox or are skipped." %}</div></div>
+  <div data-nbi-key="status" class="alert alert-info d-flex gap-2" role="status"><i class="mdi mdi-information-outline fs-2" aria-hidden="true"></i><div>{% trans "There is nothing to import. All rows already match NetBox or are skipped." %}</div></div>
 {% endif %}
 
 {% if has_problems or fixes %}
-<div class="card mb-3">
+<div class="card mb-3" id="nbi-problems">
   <h2 class="card-header"><span>{% trans "Problems" %} <span class="badge text-bg-{% if has_problems %}red{% else %}secondary{% endif %} ms-1">{{ group_count }}</span></span></h2>
   <div class="list-group list-group-flush">
     {% if suggested %}{% include 'netbox_import/inc/suggestions.html' %}{% endif %}
@@ -35,7 +35,7 @@
       <div class="list-group-item"><a href="?all=1">{% blocktrans %}Show all {{ group_count }} problems{% endblocktrans %}</a></div>
     {% endif %}
     {% for fix in fixes %}
-      <div class="list-group-item">
+      <div class="list-group-item" data-nbi-key="{{ fix.id }}">
         <form method="post" action="{% url 'plugins:netbox_import:import_fix' pk=import.pk %}" class="d-flex flex-wrap justify-content-between align-items-center gap-2" data-nbi-once>
           {% csrf_token %}
           <input type="hidden" name="id" value="{{ fix.id }}">
@@ -63,7 +63,7 @@
 {% endif %}
 
 {% if notes or mask_count %}
-<div class="card mb-3">
+<div class="card mb-3" id="nbi-notes">
   <h2 class="card-header">{% trans "Notes" %}</h2>
   <div class="list-group list-group-flush">
     {% if mask_count %}
@@ -97,7 +97,7 @@
     </ul>
   </div>
   {% if filters or search or page.paginator.count > 1 %}
-    <form method="get" action="#nbi-rows" class="card-body border-bottom py-2" role="search" aria-label="{% trans "Filter rows" %}">
+    <form id="nbi-filter" method="get" action="#nbi-rows" class="card-body border-bottom py-2" role="search" aria-label="{% trans "Filter rows" %}">
       {% if state %}<input type="hidden" name="state" value="{{ state }}">{% endif %}
       {% if shown_problem %}<input type="hidden" name="problem" value="{{ request.GET.problem }}">{% endif %}
       {% if request.GET.all %}<input type="hidden" name="all" value="1">{% endif %}
@@ -122,7 +122,7 @@
     </form>
   {% endif %}
   {% if shown_problem or is_filtered and page.paginator.count %}
-    <div class="card-body border-bottom py-2 d-flex flex-wrap justify-content-between align-items-center gap-2">
+    <div id="nbi-found" class="card-body border-bottom py-2 d-flex flex-wrap justify-content-between align-items-center gap-2">
       <div class="text-break">
         {% if shown_problem %}<div>{% trans "Rows with this problem:" %} <strong>{{ shown_problem }}</strong></div>{% endif %}
         {% if is_filtered %}<div>{% blocktrans count counter=page.paginator.count %}{{ counter }} row matches the filter:{% plural %}{{ counter }} rows match the filter:{% endblocktrans %} <strong>{{ filter_text }}</strong></div>{% endif %}
@@ -141,8 +141,8 @@
   <div class="table-responsive">
     <table class="table table-hover object-list nbi-table">
       <thead><tr>
-        <th scope="col">{% trans "Row" %}</th><th scope="col">{% trans "Result" %}</th>
-        {% for name, label in columns %}<th scope="col">{{ label }}</th>{% endfor %}
+        <th scope="col">{% trans "Row" %}</th><th scope="col" class="nbi-result">{% trans "Result" %}</th>
+        {% for name, label in columns %}<th scope="col" data-nbi-column="{{ name }}">{{ label }}</th>{% endfor %}
         <th scope="col"><span class="visually-hidden">{% trans "Actions" %}</span></th>
       </tr></thead>
       <tbody>
@@ -162,8 +162,8 @@
               {% if item.can_skip or item.can_include %}
                 <form method="post" action="{% url 'plugins:netbox_import:import_row' pk=import.pk number=item.row.number %}" class="d-inline" data-nbi-once data-nbi-stay="{{ item.row.number }}">
                   {% csrf_token %}
-                  {% if item.can_include %}<button type="submit" name="action" value="use" class="btn btn-sm btn-outline-primary" aria-label="{% blocktrans with number=item.row.number %}Include row {{ number }}{% endblocktrans %}">{% trans "Include Row" %}</button>
-                  {% else %}<button type="submit" name="action" value="skip" class="btn btn-sm btn-outline-primary" aria-label="{% blocktrans with number=item.row.number %}Skip row {{ number }}{% endblocktrans %}">{% trans "Skip Row" %}</button>{% endif %}
+                  {# Both labels are there, so that the button always has the same width. The class of the row shows one. #}
+                  <button type="submit" name="action" value="{% if item.can_include %}use{% else %}skip{% endif %}" class="btn btn-sm btn-outline-primary" aria-label="{% if item.can_include %}{% blocktrans with number=item.row.number %}Include row {{ number }}{% endblocktrans %}{% else %}{% blocktrans with number=item.row.number %}Skip row {{ number }}{% endblocktrans %}{% endif %}"><span class="nbi-either"><span>{% trans "Skip Row" %}</span><span>{% trans "Include Row" %}</span></span></button>
                 </form>
               {% endif %}
               {% if item.can_edit %}<a class="btn btn-sm btn-ghost-primary" aria-label="{% blocktrans with number=item.row.number %}Edit row {{ number }}{% endblocktrans %}" href="{% url 'plugins:netbox_import:import_row' pk=import.pk number=item.row.number %}" hx-get="{% url 'plugins:netbox_import:import_row' pk=import.pk number=item.row.number %}" hx-target="#htmx-modal-content" data-bs-toggle="modal" data-bs-target="#htmx-modal"><i class="mdi mdi-pencil" aria-hidden="true"></i></a>{% endif %}
@@ -176,7 +176,7 @@
     </table>
   </div>
   {% if page.paginator.num_pages > 1 %}
-    <div class="card-footer d-flex flex-wrap justify-content-between align-items-center gap-2">
+    <div id="nbi-pages" class="card-footer d-flex flex-wrap justify-content-between align-items-center gap-2">
       <span class="text-secondary">{% blocktrans with first=page.start_index last=page.end_index total=page.paginator.count %}{{ first }} to {{ last }} of {{ total }}{% endblocktrans %}</span>
       <nav aria-label="{% trans "Page navigation" %}"><ul class="pagination mb-0">
         {% for number in page_numbers %}
@@ -187,7 +187,7 @@
   {% endif %}
 </div>
 
-<div class="card"><div class="card-body d-flex flex-wrap justify-content-between align-items-center gap-3">
+<div class="card" id="nbi-summary"><div class="card-body d-flex flex-wrap justify-content-between align-items-center gap-3">
   <div class="nbi-grow">
     {% if import.is_checked and ready %}<div>{% blocktrans %}<strong>This import will</strong> {{ summary }}.{% endblocktrans %}{% if needs_approval %} {% trans "Changes that require approval are applied after they are approved." %}{% endif %}</div>{% endif %}
     {% if left %}<div class="text-secondary">{% blocktrans count counter=left %}{{ counter }} row with problems is not imported yet.{% plural %}{{ counter }} rows with problems are not imported yet.{% endblocktrans %}</div>{% endif %}
@@ -202,6 +202,7 @@
   </div>
 </div></div>
 </div>
+<div id="nbi-next" hidden></div>
 {% endblock %}
 
 {% block modals %}{% include 'inc/htmx_modal.html' %}{% endblock %}

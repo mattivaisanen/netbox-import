@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.3.3 (2026-12-29)
+
+Changed:
+
+- A row that is skipped or included stays in the list until another tab or page is
+  opened, also under Problems. The rows below it no longer move up.
+
+Fixed:
+
+- Nothing flickers when a row is skipped or included. The button and the columns keep
+  their width, and the rest of the page is not drawn again.
+- In files with more than 50 rows, rows that are skipped from the list of problems are
+  shown as skipped at once.
+- A value that was typed or selected in another problem is kept when a row is skipped.
+
 ## 0.3.2 (2026-12-29)
 
 New:
