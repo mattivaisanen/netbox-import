@@ -1,8 +1,9 @@
-"""Masks for IP addresses that a file has without one."""
+"""What the prefixes in NetBox say about an IP address: its mask, if the file has none, and its VLAN."""
 import netaddr
+from django.db.models import OuterRef, Subquery
 
 from ipam.choices import PrefixStatusChoices
-from ipam.models import VRF, Prefix
+from ipam.models import VLAN, VRF, Prefix
 
 #: Where an added mask came from. Also the remark in the list of rows.
 FROM_PREFIX = 'mask_prefix'
@@ -39,20 +40,37 @@ class Masks:
 
     def prefix_of(self, address, vrf):
         """The smallest prefix around this address, or None."""
+        return self._find(address, vrf)[0]
+
+    def vlan_of(self, address, vrf):
+        """
+        The number of the VLAN of the smallest prefix, or None. Larger prefixes
+        do not count: a wrong number would be worse than none.
+        """
+        return self._find(address, vrf)[1]
+
+    def _find(self, address, vrf):
+        """(smallest prefix around this address, number of its VLAN)"""
         key = vrf.pk if vrf else None
         if key not in self._prefixes:
-            # {(IP version, length): {first address: prefix}}
+            # {(IP version, length): {first address: (prefix, VLAN number)}}
             self._prefixes[key] = found = {}
-            for prefix in Prefix.objects.restrict(self.user, 'view').filter(vrf=vrf).exclude(
-                    status=PrefixStatusChoices.STATUS_CONTAINER).values_list('prefix', flat=True):
-                found.setdefault((prefix.version, prefix.prefixlen), {})[prefix.first] = prefix
+            # A VLAN that the user may not see is not used.
+            vlans = VLAN.objects.restrict(self.user, 'view').filter(pk=OuterRef('vlan'))
+            for prefix, vid in Prefix.objects.restrict(self.user, 'view').filter(vrf=vrf).exclude(
+                    status=PrefixStatusChoices.STATUS_CONTAINER).values_list(
+                    'prefix', Subquery(vlans.values('vid')[:1])):
+                same_length = found.setdefault((prefix.version, prefix.prefixlen), {})
+                # NetBox can allow the same prefix twice. The one with a VLAN says more.
+                if same_length.get(prefix.first, (None, None))[1] is None:
+                    same_length[prefix.first] = prefix, vid
         bits = 32 if address.version == 4 else 128
         lengths = [length for version, length in self._prefixes[key] if version == address.version]
         for length in sorted(lengths, reverse=True):
             first = int(address) >> (bits - length) << (bits - length)
-            if prefix := self._prefixes[key][address.version, length].get(first):
-                return prefix
-        return None
+            if found := self._prefixes[key][address.version, length].get(first):
+                return found
+        return None, None
 
     def with_mask(self, address, vrf):
         """(IPNetwork, where its mask came from). The second is None when the file had the mask."""
