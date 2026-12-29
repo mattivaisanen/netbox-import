@@ -14,6 +14,7 @@ from ..groups import describe
 from ..import_types import get_type
 from ..management_ip import ON_PRIMARY
 from ..masks import FROM_PREFIX, SINGLE_HOST
+from ..rowdata import file_columns
 from ..rowfilter import STATES, RowFilter
 from ..runner import NO_ADDRESS, ONLY_NEW
 from .run import progress_context
@@ -110,7 +111,8 @@ class CheckView(StepMixin, View):
             'skip_count': len(row_filter.to_skip(state, skipped)) if problem or row_filter.is_active else 0,
             'page_numbers': list(page.paginator.get_elided_page_range(page.number, on_each_side=2, on_ends=1)),
             'columns': [(name, import_type.fields[name].label) for name in names],
-            'rows': [shown_row(row, names, skipped) for row in rows],
+            'rows': [{**shown_row(row, names, skipped), 'file_columns': file_columns(import_, import_type, row)}
+                     for row in rows],
             'new': new, 'change': change, 'ready': new + change,
             'left': counts.get(RowStateChoices.PROBLEM, 0) + counts.get(RowStateChoices.UNCHECKED, 0),
             'summary': describe_plan(import_type, new, change),
