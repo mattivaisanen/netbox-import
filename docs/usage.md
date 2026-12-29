@@ -83,6 +83,7 @@ types with a similar but not identical name, because they are usually other mode
 | --- | --- |
 | Device types do not exist, but are in the device type library | Add the selected device types |
 | An object does not exist in NetBox | Use a similar object, add it, select another, or leave the field blank |
+| A site or location is a street address | Use the site that has this physical address in NetBox |
 | Many locations or racks do not exist | Add all of them, or leave the field blank |
 | A column contains other text, such as a remark in the IP address column | Move the text to Comments, or remove it |
 | A rack is in another location than the device | Use the location of the rack, or leave the rack blank |
@@ -124,6 +125,22 @@ existing objects that already have one.
 Files exported from NetBox have an **ID** column. If the IDs and names in the
 file match NetBox, the ID identifies the object. Other columns named ID are not
 used, unless you match them yourself.
+
+### Street addresses instead of names
+
+If a value in the Site or Location column is a street address, it is compared with
+the **Physical address** of the sites in NetBox. Locations do not have an address in
+NetBox, so an address always leads to a site. If it was in the Location column, the
+location is left blank.
+
+- Capitals, punctuation and line breaks do not matter. The postal code, city or
+  country can be missing.
+- An address that differs in spelling or in the entrance, such as "12 B" instead of
+  "12", is not in the list of suggested corrections. It is always confirmed
+  separately. Another house number is not suggested.
+- If several sites have the same address, select the correct one.
+- If the row already has a site and the address belongs to another one, nothing is
+  suggested, and the problem names the other site.
 
 ### New device types
 

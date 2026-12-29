@@ -19,6 +19,9 @@ How the plugin works and why, for anyone changing it.
 6. `groups.py` turns the errors into groups of equal problems. `bulk.py` puts long
    lists of suggestions and missing objects behind one button.
 
+`places.py` compares street addresses with the physical addresses of sites. An
+address without a street and a number is never compared.
+
 The filter above the rows is in `rowfilter.py`. It compares the stored previews,
 which the page shows. The search also looks at the cells of the file.
 

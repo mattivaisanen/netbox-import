@@ -546,6 +546,10 @@ class Runner:
             # A device type brings its manufacturer along.
             problems = [problem for problem in problems if problem.field != 'manufacturer']
             with_errors = with_errors - {'manufacturer'}
+        if 'location' in missing and not record.get('site') and self.groups.places.find(record['location'])[0]:
+            # The address in the location says which site it is, so that is the question to answer.
+            problems = [problem for problem in problems if problem.field != 'site']
+            with_errors = with_errors - {'site'}
         problems = [problem for problem in problems if problem.kind != 'missing'
                     or not with_errors.intersection(SCOPES.get(problem.field, ()))]
         if not problems:

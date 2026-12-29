@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+New:
+
+- A street address in the Site or Location column is compared with the physical
+  addresses of the sites in NetBox, and the site is suggested.
+
 ## 0.2.0 (2026-12-29)
 
 New:

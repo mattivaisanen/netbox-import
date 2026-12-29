@@ -59,6 +59,8 @@ def _is_other_object(group):
     """
     if group['kind'] == 'missing' and group['field'] == 'device_type':
         return not is_same_type(group)
+    if 'address' in group['suggestions'][0]:
+        return not group['suggestions'][0]['is_certain']
     value = group['details'].get('current') or group['value']
     return group['kind'] == 'missing' and \
         re.findall(r'\d+', value) != re.findall(r'\d+', group['suggestions'][0]['label'])
@@ -84,6 +86,7 @@ def describe_suggestion(group, import_type):
         maker = (group['details'].get('record') or {}).get('manufacturer')
         value, new = f'{maker} {value}' if maker else value, f'{group["suggestions"][0]["to"]["manufacturer"]} {new}'
     return {'key': group['key'], 'label': info.label, 'value': value, 'new': new, 'rows': group['rows'],
+            'address': group['suggestions'][0].get('address', ''),
             'scope': ', '.join(filter(None, group['scope'])) if group['field'] != 'device_type' else ''}
 
 

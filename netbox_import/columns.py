@@ -19,6 +19,7 @@ from django.utils.translation import gettext as _
 
 from . import words
 from .import_types import MAIN_TYPES, get_type
+from .places import Places, looks_like_address
 from .values import is_address, is_mac
 
 MATCHED = 'matched'
@@ -138,7 +139,11 @@ def known_part(field, samples, user):
         if hasattr(queryset, 'restrict'):
             queryset = queryset.restrict(user, 'view')
         known = {words.simplify(value) for value in queryset.values_list(field.lookup, flat=True)[:20000]}
-        return sum(words.simplify(value) in known for value in samples) / len(samples)
+        unknown = [value for value in samples if words.simplify(value) not in known]
+        if field.name == 'site' and any(map(looks_like_address, unknown)):
+            places = Places(user)
+            unknown = [value for value in unknown if not places.find(value)[1]]
+        return 1 - len(unknown) / len(samples)
     return 0
 
 
