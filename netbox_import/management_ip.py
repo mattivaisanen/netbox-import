@@ -3,6 +3,8 @@ The management interface of a device or virtual machine: the interface itself,
 its IP addresses (the first becomes the primary IP), their DNS name and its MAC
 address.
 """
+import re
+
 from django.core.exceptions import ValidationError
 from django.utils.translation import gettext as _
 
@@ -17,6 +19,9 @@ from .taken import TakenAddresses
 
 #: Interfaces with such names carry management traffic only.
 MANAGEMENT_NAMES = ('mgmt', 'management', 'oob', 'ilo', 'idrac', 'bmc', 'ipmi')
+
+#: Common ways to write the name of a VLAN interface, such as Vlan100, VLAN 100 and vl100.
+VLAN_NAME = re.compile(r'vl(?:an)?[ _-]?0*(\d+)', re.IGNORECASE)
 
 #: Remark on a DNS name that is saved on an address which is not in the row.
 ON_PRIMARY = 'on_primary'
@@ -57,7 +62,8 @@ class ManagementWriter:
             return
         existing = [self.find_address(obj, network) for network, _given in data.addresses]
         interface = next((address.assigned_object for address in existing if address and address.assigned_object), None)
-        interface = interface or self.interface(obj, data.record.get('mgmt_interface'))
+        interface = interface or self.interface(obj, data.record.get('mgmt_interface'), data.vlan_name)
+        data.interface_name = interface.name
         written = []
         versions = set()
         for (network, given), address in zip(data.addresses, existing):
@@ -70,25 +76,35 @@ class ManagementWriter:
         if data.notes.get('mgmt_ip') != approvals.LATER:
             self.primary(obj, written, is_new)
 
-    def interface(self, obj, wanted):
+    def interface(self, obj, wanted, vlan_name=''):
+        """
+        The interface for the addresses of a row, added if there is none. wanted:
+        the name in the file. vlan_name: what it is called after its VLAN.
+        """
         model = VMInterface if obj._meta.model_name == 'virtualmachine' else Interface
         parent = 'virtual_machine' if model is VMInterface else 'device'
         interfaces = list(model.objects.filter(**{parent: obj}))
         if not wanted:
-            # A device type often brings its own management interface under another name.
+            vlan = vlan_number(vlan_name)
+            if vlan and (found := next((item for item in interfaces if vlan_number(item.name) == vlan), None)):
+                return found
+            # An object keeps the interface that it has, unless that one is for another VLAN.
             primary = self.primary_of(obj)
-            if primary is not None and primary.assigned_object in interfaces:
+            if primary is not None and primary.assigned_object in interfaces and not (
+                    vlan and vlan_number(primary.assigned_object.name)):
                 return primary.assigned_object
+            # A device type often brings its own management interface under another name.
             managed = [interface for interface in interfaces if getattr(interface, 'mgmt_only', False)]
-            if len(managed) == 1:
+            if len(managed) == 1 and not vlan:
                 return managed[0]
-        name = wanted or self.name
+        name = wanted or vlan_name or self.name
         for interface in interfaces:
             if interface.name.casefold() == name.casefold():
                 return interface
         interface = self.known.new(model(**{parent: obj}, name=name))
         if model is Interface:
-            interface.type = self.type
+            # VLAN interfaces are not physical ports.
+            interface.type = InterfaceTypeChoices.TYPE_VIRTUAL if vlan_name and not wanted else self.type
             interface.mgmt_only = name.casefold().startswith(MANAGEMENT_NAMES)
         save(self.user, interface)
         self.added = interface.pk
@@ -195,6 +211,12 @@ class ManagementWriter:
         interface.snapshot()
         interface.primary_mac_address = mac
         self.change(interface, only=['primary_mac_address'] if is_new else None)
+
+
+def vlan_number(name):
+    """100 for an interface called Vlan100, or None."""
+    match = VLAN_NAME.fullmatch(name.strip())
+    return int(match[1]) if match else None
 
 
 def has_other_name(address, name):
