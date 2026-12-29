@@ -85,10 +85,18 @@
     update();
   }
 
-  // Step 2: a field that is selected under "Add a Value to Every Row" appears below the list, ready for its value.
+  // Step 2: a field that is selected under "Add Values to Every Row" appears above the list, ready for its value.
   const more = document.querySelector('[data-nbi-constant-field]');
   if (more) {
     const added = name => document.querySelector(`[data-nbi-constant="${name}"]`);
+    // The label says that more fields can be added.
+    const values = document.getElementById('nbi-constants');
+    const label = () => {
+      const any = Boolean(values.querySelector('[data-nbi-constant]'));
+      document.querySelector('[data-nbi-first]').hidden = any;
+      document.querySelector('[data-nbi-another]').hidden = !any;
+    };
+    new MutationObserver(label).observe(values, { childList: true });
     const ready = name => {
       const input = added(name).querySelector('select, textarea, input:not([type=hidden])');
       (more.tomselect || more).blur();
@@ -102,7 +110,7 @@
       ready(more.value);
     });
     // The message about a missing value goes away with the value.
-    document.getElementById('nbi-constants').addEventListener('change', event => {
+    values.addEventListener('change', event => {
       event.target.closest('[data-nbi-constant]')?.querySelector('[data-nbi-error]')?.remove();
     });
     document.addEventListener('htmx:afterSettle', event => {

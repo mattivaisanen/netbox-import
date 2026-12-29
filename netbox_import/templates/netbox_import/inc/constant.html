@@ -1,6 +1,6 @@
 {% load i18n %}
 {% comment %}One field that gets the same value in every row. The hint depends on whether the file has a column for it.{% endcomment %}
-<div class="nbi-constant d-flex gap-2 mt-3" data-nbi-constant="{{ input.field }}">
+<div class="nbi-constant d-flex gap-2 mb-3" data-nbi-constant="{{ input.field }}">
   <input type="hidden" name="constant" value="{{ input.field }}">
   <div class="nbi-grow">
     {% include 'netbox_import/inc/input.html' %}

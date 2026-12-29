@@ -87,7 +87,7 @@ class ColumnsView(StepMixin, View):
         elif not any(matched):
             error = _('Match at least one column to a NetBox field.')
         elif missing := [import_type.fields[name].label for name, text in options['constants'].items() if not text]:
-            error = _('Enter a value for {fields}, or remove the field from "Add a Value to Every Row".').format(
+            error = _('Enter a value for {fields}, or remove the field from "Add Values to Every Row".').format(
                 fields=', '.join(str(label) for label in missing))
         if error:
             matches = matches_of(import_, matched)
@@ -187,7 +187,7 @@ def read_options(post, import_type, import_, matched):
 
 
 def example_field(import_type):
-    """The field in the explanation of "Add a Value to Every Row"."""
+    """The field in the explanation of "Add Values to Every Row"."""
     for name in ('site', 'status'):
         if name in import_type.fields:
             return name
@@ -195,7 +195,7 @@ def example_field(import_type):
 
 
 def constant_input(import_type, name, value, user, check_values=False):
-    """One field under "Add a Value to Every Row". Nothing is selected until the user does so."""
+    """One field under "Add Values to Every Row". Nothing is selected until the user does so."""
     info = import_type.fields[name]
     return {
         **inputs.build(
@@ -207,7 +207,7 @@ def constant_input(import_type, name, value, user, check_values=False):
 
 
 class ConstantView(StepMixin, View):
-    """One more field under "Add a Value to Every Row"."""
+    """One more field under "Add Values to Every Row"."""
 
     def get(self, request, pk):
         import_ = self.get_import(request, pk)

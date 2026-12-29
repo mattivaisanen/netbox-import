@@ -4,7 +4,7 @@
 
 Changed:
 
-- "Values For All Rows" on Match Columns is now called "Add a Value to Every Row" and
+- "Values For All Rows" on Match Columns is now called "Add Values to Every Row" and
   explains what it is for. No value is selected in advance, and a field without a
   value is reported.
 - If the file has a column for the selected field, the value is used for the blank

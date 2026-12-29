@@ -59,12 +59,12 @@ shows a warning. Check these columns before you continue.
 
 The other settings on the page:
 
-- **Add a Value to Every Row** is for information that is not in the file, such as
-  one status for all rows. Select the field, then the value. All rows get the value,
-  including existing objects that are updated. If the file has a column for the
-  field, only rows with a blank cell get the value, and existing objects keep the
-  value that they have in NetBox. A row that was changed in Edit Row keeps the
-  changed value, also when it is blank.
+- **Add Values to Every Row** is for information that is not in the file, such as
+  one status for all rows. Select a field, then its value. You can add several
+  fields. All rows get the values, including existing objects that are updated. If
+  the file has a column for a field, only rows with a blank cell get the value, and
+  existing objects keep the value that they have in NetBox. A row that was changed
+  in Edit Row keeps the changed value, also when it is blank.
 - **Existing Devices**, or the name of the type that you import, sets how
   existing objects are matched, and whether they are updated or skipped.
 - **Management IP Address** sets the interface that the address is assigned to. A
