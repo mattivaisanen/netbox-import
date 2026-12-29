@@ -396,6 +396,58 @@ class FlowTest(ImportTestCase):
         self.import_rows(import_)
         self.assertEqual(set(Device.objects.values_list('name', flat=True)), {'sw-1', 'sw-4'})
 
+    def test_edit_rows(self):
+        for site in (self.site, self.other_site):
+            Rack.objects.create(name=f'{site.name} 1', site=site)
+        self.device('sw-1', comments='Kept')
+        import_, _page = self.check(
+            ['sw-1', 'Birch Hall', 'Acme', 'Switch 24', 'Access', 'active', None, None],
+            ['sw-2', None, 'Acme', 'Unknown', 'Access', 'active', None, 'Left of the door'],
+            ['sw-3', 'Nowhere', None, None, 'Access', 'active', None, None])
+        url = self.page('import_rows', import_)
+
+        def shown(**data):
+            page = self.client.post(url, data, headers={'HX-Request': 'true'}).context
+            return {item['name']: item for item in [*page['inputs'], *page['more']]}
+
+        # The racks are those of the selected site. Values that differ for each row are not offered.
+        fields = shown(row=['3', '4'], **{'field-site': 'Pine Yard'})
+        self.assertEqual([key for key, _label in fields['field-rack']['options'] if key], ['Pine Yard 1'])
+        self.assertNotIn('field-name', fields)
+
+        def values():
+            return [(row.state, row.preview.get('site', {}).get('text'), row.preview.get('device_type', {}).get('text'))
+                    for row in import_.rows.all()]
+        before = values()
+        self.client.post(url, {'action': 'save', 'row': '3,4', 'field-site': 'Pine Yard',
+                               'field-device_type': str(self.device_type.pk), 'blank-comments': 'on'})
+        self.assertEqual(values(), [before[0], ('new', 'Pine Yard', 'Switch 24'), ('new', 'Pine Yard', 'Switch 24')])
+        self.assertNotIn('comments', import_.rows.get(number=3).preview)
+
+        # A later answer for one row counts, and undoing the change of several rows leaves it alone.
+        self.client.post(self.page('import_row', import_, number=4), {'action': 'save', 'field-site': 'Birch Hall'})
+        self.assertEqual([value[1] for value in values()], ['Birch Hall', 'Pine Yard', 'Birch Hall'])
+        import_.refresh_from_db()
+        self.fix(import_, 'undo', id=import_.fixes[0]['bundle'])
+        self.assertEqual([value[1] for value in values()], ['Birch Hall', None, 'Birch Hall'])
+
+        # All rows that a filter finds, in a file that is checked later: the new values show at once.
+        with mock.patch('netbox_import.views.edit_rows.get_number', return_value=1):
+            self.client.post(f'{url}?q=sw-2', {'action': 'save', 'all': '1', 'field-site': 'Pine Yard'})
+        self.assertEqual(values()[1][:2], ('unchecked', 'Pine Yard'))
+        self.assertEqual(values()[2][1], 'Birch Hall')
+
+        # A site that is added in this import can be selected too.
+        import_, _page = self.check(['sw-4', 'Nowhere', 'Acme', 'Switch 24', 'Access', 'active', None, None],
+                                    ['sw-5', None, 'Acme', 'Switch 24', 'Access', 'active', None, None])
+        url = self.page('import_rows', import_)
+        key = next(group['key'] for group in import_.check_result['groups'] if group['kind'] == 'missing')
+        self.fix(import_, 'add', key, **{'data-name': 'Nowhere', 'data-status': 'active'})
+        new = next(key for key, label in shown(row='3')['field-site']['options'] if label == 'Nowhere (new)')
+        self.client.post(url, {'action': 'save', 'row': '3', 'field-site': new})
+        self.import_rows(import_)
+        self.assertEqual(Device.objects.filter(site__name='Nowhere').count(), 2)
+
     def test_another_user_is_faster(self):
         """A name and an address that somebody else adds while the import is running."""
         import_, _page = self.check(*(
