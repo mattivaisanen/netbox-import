@@ -61,7 +61,6 @@ class ColumnsView(StepMixin, View):
             'field_groups': grouped(sorted(import_type.fields.values(), key=lambda info: not info.required)),
             'value_groups': value_groups(import_type),
             'name_fields': [info for info in import_type.fields.values() if info.is_value and not info.group],
-            'example_field': example_field(import_type),
             'lifecycle_fields': ' '.join(lifecycle.names_in(import_type.fields)),
             'match_rules': import_type.match_rules,
             'has_comments': 'comments' in import_type.fields,
@@ -203,14 +202,6 @@ def read_options(post, import_type, import_, matched):
     options['sheet_notes'] = import_.options.get('sheet_notes', {})
     options['cell_note_texts'] = options['sheet_notes'].get('comments', {}) if options['cell_notes'] else {}
     return options
-
-
-def example_field(import_type):
-    """The field in the explanation of "Add Values to Every Row"."""
-    for name in ('site', 'status'):
-        if name in import_type.fields:
-            return name
-    return ''
 
 
 def constant_input(import_type, name, value, user, check_values=False):

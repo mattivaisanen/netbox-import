@@ -64,8 +64,7 @@
       <div class="card mb-3 nbi-columns">
         <h2 class="card-header">{% trans "Add Values to Every Row" %}</h2>
         <div class="card-body">
-          {% trans "Use this for information that is not in the file." %}{% if example_field == 'site' %} {% trans "For example, if all rows belong to the same site, add the field Site and select the site." %}{% elif example_field == 'status' %} {% trans "For example, if all rows have the same status, add the field Status and select the status." %}{% endif %}
-          {% blocktrans with name=type.plural %}If the file has a column for the field, only the blank cells get the value, and existing {{ name }} keep the value that they have in NetBox.{% endblocktrans %}
+          {% trans "Use this for information that is not in the file." %}
         </div>
         <table class="table table-hover object-list nbi-table nbi-grid nbi-steady border-top" data-nbi-constants{% if not constants %} hidden{% endif %}>
           <colgroup><col><col><col><col></colgroup>
