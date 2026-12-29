@@ -78,9 +78,21 @@ together with the matches.
   their names in the file.
 - IP addresses and names without a domain are not shortened.
 
+### Add values to every row
+
+**Add Values to Every Row** is for information that is not in the file, such as one
+status for all rows. Select **Add Field**, then a field and its value. **Applies To**
+shows which rows get the value:
+
+- **All rows**: the file has no column for the field. Existing objects that are
+  updated get the value too.
+- **Blank cells**: the file has a column for the field. Existing objects keep the
+  value that they have in NetBox.
+
+A row that was changed in **Edit Row** keeps the changed value, also when it is blank.
+
 ### Other settings
 
-- **Values For All Rows** sets a value for a field that is not in the file.
 - **Existing Devices**, or the name of the type that you import, sets how
   existing objects are matched, and whether they are updated or skipped.
 - **Management IP Address** sets the interface that the address is assigned to. A

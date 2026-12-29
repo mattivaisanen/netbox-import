@@ -87,22 +87,27 @@
         </div>
         <div class="card-footer text-secondary">{% trans "Fields marked with * are required for new objects. You can add missing values in the next step." %}</div>
       </div>
+
+      <div class="card mb-3 nbi-columns">
+        <h2 class="card-header">{% trans "Add Values to Every Row" %}</h2>
+        <div class="card-body">
+          {% trans "Use this for information that is not in the file." %}
+        </div>
+        <table class="table table-hover object-list nbi-table nbi-grid nbi-steady border-top" data-nbi-constants{% if not constants %} hidden{% endif %}>
+          <colgroup><col><col><col><col></colgroup>
+          <thead><tr>
+            <th scope="col" colspan="2">{% trans "NetBox Field" %}</th><th scope="col">{% trans "Value" %}</th>
+            <th scope="col">{% trans "Applies To" %}</th>
+          </tr></thead>
+          <tbody id="nbi-constants">{% for input in constants %}{% include 'netbox_import/inc/constant.html' %}{% endfor %}</tbody>
+        </table>
+        <div class="card-footer">
+          <button type="button" class="btn btn-primary" hx-get="{% url 'plugins:netbox_import:import_constant' pk=import.pk %}" hx-target="#nbi-constants" hx-swap="beforeend"><i class="mdi mdi-plus-thick me-1" aria-hidden="true"></i>{% trans "Add Field" %}</button>
+        </div>
+      </div>
     </div>
 
     <div class="col-12 col-xl-4">
-      <div class="card mb-3">
-        <h2 class="card-header">{% trans "Values For All Rows" %}</h2>
-        <div class="card-body">
-          <p class="text-secondary">{% trans "Set a value for a field that is not in the file." %}</p>
-          <div id="nbi-constants">{% for input in constants %}{% include 'netbox_import/inc/constant.html' %}{% endfor %}</div>
-          <label class="form-label" for="id_constant_field">{% trans "Field" %}</label>
-          <select id="id_constant_field" name="constant_field" class="form-select" hx-get="{% url 'plugins:netbox_import:import_constant' pk=import.pk %}" hx-target="#nbi-constants" hx-swap="beforeend" hx-trigger="change[target.value]">
-            <option value="">{% trans "Select a field" %}</option>
-            {% for heading, fields in value_groups %}{% if heading %}<optgroup label="{{ heading }}">{% endif %}{% for field in fields %}<option value="{{ field.name }}">{{ field.label }}</option>{% endfor %}{% if heading %}</optgroup>{% endif %}{% endfor %}
-          </select>
-        </div>
-      </div>
-
       {% if match_rules %}
       <div class="card mb-3">
         <h2 class="card-header">{% blocktrans with name=type.plural|bettertitle %}Existing {{ name }}{% endblocktrans %}</h2>

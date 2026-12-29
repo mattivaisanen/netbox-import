@@ -132,7 +132,7 @@ class RowBuilder:
         self._read_edits(data)
         self._move_remarks(data)
         self._clean_up(data)
-        self._fill(data, self.options.get('constants', {}))
+        in_blank_cells = self._add_constants(data)
         self._apply_fixes(data)
         filled = set(data.record)
         given = self._scoped_defaults(data)
@@ -142,6 +142,7 @@ class RowBuilder:
             # The value that was given can be missing in NetBox too, and then has a fix of its own.
             data.scopes[name] = scope_of(name, data.record)
             data.record.update(self.fixes.for_value(name, data.record[name], data.scopes[name]) or {})
+        data.defaulted |= in_blank_cells
         self._finish(data)
         for name in list(data.record):
             self._convert(data, name)
@@ -242,6 +243,18 @@ class RowBuilder:
                 data.original[name] = data.record[name] = text
                 if name == 'face':
                     data.filled_face = True
+
+    def _add_constants(self, data):
+        """
+        Values for every row, from step 2. A value from the file or from Edit
+        Row comes first. Returns the fields that have a column, but a blank cell
+        in this row: an existing object keeps its own value for those.
+        """
+        constants = {name: text for name, text in self.options.get('constants', {}).items()
+                     if name not in data.row.edits}
+        blank = {name for name in constants if name in self.names and not data.original.get(name)}
+        self._fill(data, constants)
+        return blank & set(data.original)
 
     def _scoped_defaults(self, data):
         """

@@ -109,6 +109,25 @@
     update();
   }
 
+  // Step 2: the lines under "Add Values to Every Row". A new line is ready for its field, and then for its value.
+  const values = document.getElementById('nbi-constants');
+  if (values) {
+    new MutationObserver(() => {
+      values.closest('[data-nbi-constants]').hidden = !values.querySelector('tr');
+    }).observe(values, { childList: true });
+    // The message about a missing value goes away with the value.
+    values.addEventListener('change', event => {
+      event.target.closest('td').querySelector('[data-nbi-error]')?.remove();
+    });
+    document.addEventListener('htmx:afterSettle', event => {
+      const line = event.target;
+      if (!line.matches?.('[data-nbi-constant]')) return;
+      update();
+      const input = line.querySelector(line.dataset.nbiConstant ? 'td:nth-child(2) :is(select, textarea, input)' : 'select');
+      (input.tomselect || input).focus();
+    });
+  }
+
   document.addEventListener('click', event => {
     const button = event.target.closest('[data-nbi-remove]');
     if (button) button.closest(button.dataset.nbiRemove).remove();

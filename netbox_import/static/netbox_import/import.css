@@ -28,8 +28,8 @@
 .nbi-asterisk { font-size: .625rem; vertical-align: super; cursor: help; }
 /* This table never scrolls sideways, because a scrolling table cuts off the lists of fields that open inside it. */
 .nbi-columns .nbi-cell { overflow-wrap: anywhere; }
-/* Fixed widths, so that the lists of fields have one size and do not move when something is selected.
-   Columns 1 and 2 together are as wide as column 3. */
+/* The tables on Match Columns share these widths, so that their lists have one size and stand below each other:
+   the first two columns together are as wide as the third. */
 @media (min-width: 768px) {
   .nbi-grid { table-layout: fixed; }
   .nbi-grid col:nth-child(1) { width: 17%; }
