@@ -1,5 +1,27 @@
 # Changelog
 
+## Unreleased
+
+New:
+
+- Columns that do not fit a NetBox field are added to Comments, with the column
+  name before each value. You can change this for each column. Columns that only
+  number the rows are not imported.
+
+Changed:
+
+- New Import asks for the object type first. The Excel template uses the same
+  selection.
+- Match Columns shows the object type, with a link to change it.
+- Interfaces of devices and of virtual machines have different names in the list
+  of object types.
+
+Fixed:
+
+- The list of NetBox fields on Match Columns is no longer cut off at the end of
+  the table.
+- Lists of devices with few columns are no longer suggested as virtual machines.
+
 ## 0.1.1 (2026-12-29)
 
 Fixed:

@@ -8,13 +8,10 @@ from django.views.generic import View
 from dcim.choices import InterfaceTypeChoices
 from ipam.models import VRF
 
-from .. import columns, fixes, inputs, words
+from .. import columns, fixes, inputs
 from ..import_types import get_type
 from ..models import SavedMatch
 from .shared import StepMixin, check, steps, subtitle
-
-#: Rows looked at to match the columns.
-SAMPLE_ROWS = 200
 
 
 class ColumnsView(StepMixin, View):
@@ -33,12 +30,11 @@ class ColumnsView(StepMixin, View):
         if response := self.ready(import_):
             return response
         import_type = get_type(import_.model._meta.label_lower)
-        samples = list(import_.rows.values_list('values', flat=True)[:SAMPLE_ROWS])
+        samples = list(import_.rows.values_list('values', flat=True))
         options = import_.options
         saved = None
         if 'columns' in options:
-            matches = [{'field': name, 'state': columns.MATCHED if name else columns.IGNORED}
-                       for name in options['columns']]
+            matches = matches_of(import_, options['columns'])
         else:
             saved = SavedMatch.objects.restrict(request.user, 'view').filter(
                 object_type=import_.object_type, signature=columns.signature(import_.headers),
@@ -87,8 +83,8 @@ class ColumnsView(StepMixin, View):
         elif not any(matched):
             error = _('Match at least one column to a NetBox field.')
         if error:
-            matches = [{'field': name, 'state': columns.MATCHED if name else columns.IGNORED} for name in matched]
-            samples = list(import_.rows.values_list('values', flat=True)[:SAMPLE_ROWS])
+            matches = matches_of(import_, matched)
+            samples = list(import_.rows.values_list('values', flat=True))
             return self.render(request, import_, import_type, matches, options, samples, error=error)
         self.remember(request, import_, options)
         import_.options = options
@@ -116,6 +112,11 @@ class ColumnsView(StepMixin, View):
         saved.last_used = timezone.now()
         saved.save()
         options['saved_match'] = saved.pk
+
+
+def matches_of(import_, names):
+    """The matches that the user has made, as columns.suggest() returns them."""
+    return [{'field': name, 'state': columns.state_of(header, name)} for header, name in zip(import_.headers, names)]
 
 
 def remembered_fixes(import_, saved, matched):
@@ -164,8 +165,7 @@ def read_options(post, import_type, import_, matched):
             options['constants'][name] = post.get(f'constant-{name}', '').strip()[:1000]
     options['columns'] = matched
     options['comment_columns'] = [
-        index for index, header in enumerate(import_.headers)
-        if words.simplify(header) in {words.simplify(word) for word in ('comments', *words.FIELDS['comments'])}]
+        index for index, header in enumerate(import_.headers) if columns.is_for_comments(header)]
     options['sheet_notes'] = import_.options.get('sheet_notes', {})
     options['cell_note_texts'] = options['sheet_notes'].get('comments', {}) if options['cell_notes'] else {}
     return options

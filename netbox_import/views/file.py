@@ -25,14 +25,17 @@ class NewImportView(ConditionalLoginRequiredMixin, PermissionRequiredMixin, View
 
     def render(self, request, form):
         # Import buttons all over NetBox lead here with the type of their page.
+        allowed = allowed_labels(request.user)
         label = request.GET.get('type', '')
-        import_type = get_type(label) if label in allowed_labels(request.user) else None
+        import_type = get_type(label) if label in allowed else None
+        selected = request.POST.get('type', label)
         return render(request, self.template_name, {
             'type': import_type, 'list_url': list_url(import_type) if import_type else None,
             'original_url': original_url(import_type) if import_type else None,
             'has_data_files': form.fields['data_file'].queryset.exists(),
             'form': form, 'steps': steps(None, 1), 'max_upload_mb': get_number('max_upload_mb'),
             'types': available_types(request.user),
+            'selected_type': selected if selected in allowed else '',
         })
 
     def get(self, request):
@@ -40,6 +43,9 @@ class NewImportView(ConditionalLoginRequiredMixin, PermissionRequiredMixin, View
 
     def post(self, request):
         form = forms.UploadForm(request.POST, request.FILES, user=request.user)
+        label = request.POST.get('type', '')
+        if form.is_valid() and label not in allowed_labels(request.user):
+            form.add_error(None, _('Select an object type.'))
         if form.is_valid():
             file, data_file = form.cleaned_data['file'], form.cleaned_data['data_file']
             try:
@@ -55,10 +61,7 @@ class NewImportView(ConditionalLoginRequiredMixin, PermissionRequiredMixin, View
             except readers.ReadError as exc:
                 form.add_error(None, str(exc))
             else:
-                label = request.GET.get('type', '')
-                object_type = None
-                if label in allowed_labels(request.user):
-                    object_type = ContentType.objects.get_for_model(get_type(label).model)
+                object_type = ContentType.objects.get_for_model(get_type(label).model)
                 import_ = Import.objects.create(name=name, sheets=sheets, user=request.user, object_type=object_type)
                 return redirect('plugins:netbox_import:import_file', pk=import_.pk)
         return self.render(request, form)
