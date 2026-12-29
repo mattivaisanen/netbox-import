@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+New:
+
+- The plugin includes the NetBox device type library. Missing device types that it
+  has are confirmed in one list and added with their ports. Others can be found
+  with a search. No internet access is needed.
+
+Fixed:
+
+- Add Device Type is also available when rows have no device type, when the file
+  has no such column, and when the name has several words and no number.
+- Many new device types can be added together when their manufacturer is new too.
+- A similar device type is no longer selected in advance when only a letter differs,
+  because it is usually another model.
+- A message is shown when a new device type needs a manufacturer that you do not
+  have permission to add.
+
 ## 0.1.1 (2026-12-29)
 
 Fixed:

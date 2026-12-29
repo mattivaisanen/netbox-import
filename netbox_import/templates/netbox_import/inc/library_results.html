@@ -1,0 +1,29 @@
+{% load i18n %}
+<form method="post" action="{% url 'plugins:netbox_import:import_fix' pk=import.pk %}" data-nbi-once>
+  {% csrf_token %}
+  <input type="hidden" name="key" value="{{ group.key }}">
+  {% if found %}
+    {% if is_similar %}<div class="text-secondary">{% trans "No device type in the library has this name. These are similar:" %}</div>{% endif %}
+    <div class="nbi-list table-responsive">
+      <table class="table table-sm nbi-table mb-0">
+        <thead><tr>
+          <th scope="col">{% trans "Device Type" %}</th><th scope="col">{% trans "Part Number" %}</th>
+          <th scope="col">{% trans "Height" %}</th><th scope="col">{% trans "Interfaces" %}</th>
+          <th scope="col"><span class="visually-hidden">{% trans "Actions" %}</span></th>
+        </tr></thead>
+        <tbody>
+          {% for entry in found %}
+            <tr>
+              <td class="nbi-cell">{{ entry }}</td><td class="nbi-cell">{{ entry.part_number|default:"—" }}</td>
+              <td>{{ entry.u_height }}U</td><td>{{ entry.interfaces }}</td>
+              <td class="text-end"><button type="submit" name="action" value="library:{{ entry.slug }}" class="btn btn-sm btn-outline-primary" aria-label="{% blocktrans %}Add {{ entry }}{% endblocktrans %}">{% trans "Add" %}</button></td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if found_count > found|length %}<div class="text-secondary mt-1">{% blocktrans with shown=found|length %}The first {{ shown }} of {{ found_count }} are shown. Enter more of the name to see others.{% endblocktrans %}</div>{% endif %}
+  {% elif query %}
+    <div class="text-secondary">{% trans "No device type in the library has this name. Try only a part of it." %}</div>
+  {% endif %}
+</form>

@@ -46,7 +46,7 @@ class CheckView(StepMixin, View):
         result = import_.check_result
         solved = {fix['key'] for fix in import_.fixes if fix['key']} if not import_.is_checked else set()
         found = [group for group in result.get('groups', []) if group['key'] not in solved]
-        suggested, missing, single = bulk.split(found, import_type, request.user)
+        suggested, in_library, missing, single = bulk.split(found, import_type, request.user)
         shown = single if request.GET.get('all') else single[:MAX_GROUPS]
         groups = [describe(group, import_type, request.user) for group in shown]
         for group in groups:
@@ -85,8 +85,9 @@ class CheckView(StepMixin, View):
         return {
             'import': import_, 'subtitle': subtitle(import_), 'steps': steps(import_, 3), 'type': import_type,
             'groups': groups, 'single_count': len(single), 'has_problems': bool(found),
-            'group_count': len(single) + len(suggested) + len(missing),
+            'group_count': len(single) + len(suggested) + len(in_library) + len(missing),
             'suggested': [bulk.describe_suggestion(group, import_type) for group in suggested],
+            'in_library': [bulk.describe_in_library(group) for group in in_library],
             'missing': [bulk.describe_missing(field, items, import_type) for field, items in missing.items()],
             'fixes': bulk.bundles(import_.fixes),
             'notes': describe_notes(import_, import_type),

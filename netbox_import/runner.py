@@ -541,8 +541,9 @@ class Runner:
         if conflict := self._rack_conflict(data, record):
             # The location of the rack will be used, so the one in the file does not have to exist.
             problems = [problem for problem in problems if problem.field not in ('rack', 'location')] + [conflict]
-        if 'device_type' in missing and 'manufacturer' in with_errors:
-            # The form for the new device type asks for its manufacturer too.
+        if 'manufacturer' in with_errors and (
+                'device_type' in missing or 'device_type' in with_errors and not record.get('manufacturer')):
+            # A device type brings its manufacturer along.
             problems = [problem for problem in problems if problem.field != 'manufacturer']
             with_errors = with_errors - {'manufacturer'}
         problems = [problem for problem in problems if problem.kind != 'missing'
@@ -613,7 +614,9 @@ class Runner:
             if info.kind == 'objects':
                 item = str((error.params or {}).get('value', value))
                 return Problem('missing', name, item, details={'current': item})
-            if info.kind == 'object' and values.split_remark(info, original) and name not in data.kept:
+            # A device type is required and can have a name of many words, so it is never just a remark.
+            if info.kind == 'object' and name != 'device_type' and values.split_remark(info, original) \
+                    and name not in data.kept:
                 return remark_problem(name, original)
             scope = data.scopes.get(name, ())
             # A fix may already have changed the value; then the changed one is what does not exist.

@@ -12,6 +12,9 @@
         </div>
       </div>
       <div class="btn-list align-items-center">
+        {% if group.library %}
+          <button type="submit" name="action" value="library:{{ group.library.slug }}" class="btn btn-outline-primary">{% trans "Add From Library" %}</button>
+        {% endif %}
         {% with first=group.suggestions.0 %}{% if first %}
           <button type="submit" name="action" value="suggestion:0" class="btn btn-outline-primary">{% blocktrans with name=first.label %}Use {{ name }}{% endblocktrans %}</button>
         {% endif %}{% endwith %}

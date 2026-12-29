@@ -7,16 +7,19 @@ is NetBox's import form for that type, cut down to what must be answered.
 from contextlib import contextmanager
 
 import yaml
-from django.core.exceptions import FieldDoesNotExist, ValidationError
+from django.core.exceptions import FieldDoesNotExist, PermissionDenied, ValidationError
+from django.db.models import Q
 from django.utils.translation import gettext as _
 
+from dcim.models import ModuleBayType
 from netbox.choices import ColorChoices
 from utilities.exceptions import AbortRequest
 from utilities.forms.utils import restrict_form_fields
 
-from .access import may, require
+from .access import error_text, may, require
 from .import_types import get_type
 from .known import current
+from .library import get_library
 from .rowdata import add_slug
 
 #: Asked for in addition to the required fields.
@@ -75,6 +78,15 @@ def read_definition(text):
     return data
 
 
+def _leave_out_unknown_bay_types(record):
+    """The library names the module bay types that fit a bay. They are optional, and few NetBox servers have them."""
+    known = set(ModuleBayType.objects.filter(
+        Q(manufacturer=None) | Q(manufacturer__name=record['manufacturer'])).values_list('name', flat=True))
+    for bay in record.get('module-bays') or ():
+        if 'module_bay_types' in bay:
+            bay['module_bay_types'] = [name for name in bay['module_bay_types'] if name in known]
+
+
 def _create_one(fix, request):
     """Save one object. Raises ValidationError with everything that is wrong."""
     import_type = get_type(fix['type'])
@@ -82,6 +94,13 @@ def _create_one(fix, request):
     if fix.get('yaml'):
         # The definition says everything about the device type, also its components.
         record.update(read_definition(fix['yaml']))
+    elif fix.get('library'):
+        definition = get_library().definition(fix['library'])
+        if definition is None:
+            raise ValidationError(_('The device type library no longer has {name}.').format(name=record['model']))
+        # The manufacturer can have another name in NetBox.
+        record = {**definition, **record}
+        _leave_out_unknown_bay_types(record)
     view = import_type.view_class()
     require(request.user, import_type.model(), 'add')
     add_slug(record, import_type.fields)
@@ -129,8 +148,8 @@ def create(all_fixes, request, built=None):
         try:
             with transaction.atomic():
                 _create_one(fix, request)
-        except (ValidationError, AbortRequest) as exc:
-            failed[fix['id']] = str(exc)
+        except (ValidationError, AbortRequest, PermissionDenied) as exc:
+            failed[fix['id']] = error_text(exc)
     return failed
 
 
@@ -139,7 +158,7 @@ def used_by(wanted, built):
     values = {(name, text) for data in built for name, text in data.record.items()}
     used = []
     for fix in reversed(wanted):
-        if any(item in values for item in fix['to'].items()):
+        if (fix['field'], fix['to'][fix['field']]) in values:
             used.append(fix)
             values |= set(fix['data'].items())
     return used[::-1]

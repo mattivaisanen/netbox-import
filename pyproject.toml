@@ -24,7 +24,7 @@ Changelog = "https://github.com/mattivaisanen/netbox-import/blob/main/CHANGELOG.
 include = ["netbox_import*"]
 
 [tool.setuptools.package-data]
-netbox_import = ["templates/netbox_import/**/*.html", "static/netbox_import/*"]
+netbox_import = ["templates/netbox_import/**/*.html", "static/netbox_import/*", "device_type_library.zip"]
 
 [tool.ruff]
 line-length = 120

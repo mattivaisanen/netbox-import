@@ -2,7 +2,7 @@
 import uuid
 
 from django.contrib import messages
-from django.core.exceptions import ValidationError
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils.text import capfirst
@@ -14,6 +14,7 @@ from .. import additions, bulk, fixes, inputs
 from ..choices import RowStateChoices
 from ..groups import describe
 from ..import_types import SCOPES, get_type
+from ..library import get_library, maker_name
 from ..masks import SINGLE_HOST, Masks
 from ..rowdata import RowBuilder
 from ..settings import get_number
@@ -45,6 +46,14 @@ def planned_options(import_, info, group):
     return [(f'new:{fix["id"]}', _('{name} (new)').format(
         name=' '.join(filter(None, [fix['to'].get('manufacturer') if info.name == 'device_type' else '',
                                     fix['to'][info.name]])))) for fix in planned(import_, info, group)]
+
+
+def library_results(text, maker):
+    """What the search in the device type library shows for a text."""
+    library = get_library()
+    found, count, is_similar = library.search(text, maker)
+    return {'query': text, 'found': found, 'found_count': count, 'is_similar': is_similar,
+            'library_date': library.date, 'library_count': len(library.entries)}
 
 
 class PanelView(StepMixin, View):
@@ -82,7 +91,11 @@ class PanelView(StepMixin, View):
                                             extra=[('', '---------'), *planned_options(import_, info, group)])
         else:
             context['inputs'] = self.add_inputs(request, info, group, record, value, data)
-            context['is_device_type'] = info.model._meta.label_lower == 'dcim.devicetype'
+            if info.model._meta.label_lower == 'dcim.devicetype':
+                text = request.GET.get('q', value)
+                context.update(is_device_type=True, **library_results(text, record.get('manufacturer', '')))
+                if request.htmx and request.htmx.target == f'library-{group["key"]}':
+                    return render(request, 'netbox_import/inc/library_results.html', context)
         template = 'netbox_import/inc/panel.html' if request.htmx else 'netbox_import/panel.html'
         return render(request, template, {**context, 'steps': steps(import_, 3), 'subtitle': subtitle(import_)})
 
@@ -182,12 +195,72 @@ class FixView(StepMixin, View):
             '{count} suggested correction is applied', '{count} suggested corrections are applied',
             len(groups)).format(count=len(groups)))
 
+    def _add_from_library(self, request, import_, group, info, entry):
+        """The fixes that add a device type of the library, and its manufacturer if NetBox does not have it."""
+        row_maker = (group['details'].get('record') or {}).get('manufacturer', '')
+        maker = maker_name(entry, row_maker, request.user)
+        return [*self._new_maker(import_, group, maker), fixes.make(
+            'add', key=group['key'], text=_('Device type {name} will be added from the device type library').format(
+                name=f'{maker} {entry.model}'),
+            rows=group['rows'], field=info.name, value=group['value'], scope=group['scope'],
+            to={info.name: entry.model, 'manufacturer': maker}, type='dcim.devicetype',
+            data={'manufacturer': maker, 'model': entry.model}, yaml='', library=entry.slug)]
+
+    def fix_library(self, request, import_):
+        """Add one device type of the library: the one that matches, or one from the search."""
+        group, info = self._group(request, import_)
+        entry = get_library().by_slug.get(self.argument)
+        if entry is None or group['field'] != 'device_type' or info is None or info.model is None \
+                or not additions.can_add(request.user, info.model):
+            raise Http404
+        made = self._add_from_library(request, import_, group, info, entry)
+        if failed := additions.try_all(import_.fixes, made, request):
+            return PanelView().render(request, import_, group, 'add', errors=list(failed.values()))
+        self._keep_additions(import_, group, made)
+
+    def fix_libraries(self, request, import_):
+        """Add the device types that were left selected in the list."""
+        wanted = set(request.POST.getlist('use'))
+        import_type = get_type(import_.model._meta.label_lower)
+        info = import_type.fields.get('device_type')
+        if info is None or not additions.can_add(request.user, info.model):
+            raise Http404
+        before, made = import_.fixes, []
+        for group in import_.check_result.get('groups', []):
+            entry = get_library().by_slug.get(group['details'].get('library', {}).get('slug'))
+            if entry and group['key'] in wanted:
+                import_.fixes = before + made  # a new manufacturer is added only once
+                made += self._add_from_library(request, import_, group, info, entry)
+        import_.fixes = before
+        if not made:
+            messages.error(request, _('Select at least one device type.'))
+            return redirect('plugins:netbox_import:import_check', pk=import_.pk)
+        self._add_many(request, import_, info, made)
+
+    def _add_many(self, request, import_, info, made, same=()):
+        """
+        Keep the additions that can be saved, as one entry in the list of
+        fixes. `same` are other spellings of the new names.
+        """
+        failed = additions.try_all(import_.fixes, made, request)
+        if failed:
+            messages.warning(request, ngettext(
+                '{count} object cannot be added: {error}', '{count} objects cannot be added. The first error: {error}',
+                len(failed)).format(count=len(failed), error=next(iter(failed.values()))[:300]))
+            made = [fix for fix in made if fix['id'] not in failed]
+            names = {(tuple(fix['scope']), fix['to'].get(info.name)) for fix in made}
+            same = [fix for fix in same if (tuple(fix['scope']), fix['to'][info.name]) in names]
+        count = sum(fix['field'] == info.name for fix in made)
+        self._bundle([*made, *same], _('{count} {type} will be added').format(
+            count=count, type=info.model._meta.verbose_name if count == 1 else info.model._meta.verbose_name_plural))
+        import_.fixes = [*import_.fixes, *made, *same]
+
     def _missing(self, request, import_):
         """The field and the groups of a long list of missing objects."""
         import_type = get_type(import_.model._meta.label_lower)
         solved = {fix['key'] for fix in import_.fixes if fix['key']} if not import_.is_checked else set()
         found = [group for group in import_.check_result.get('groups', []) if group['key'] not in solved]
-        groups = bulk.split(found, import_type, request.user)[1].get(self.argument)
+        groups = bulk.split(found, import_type, request.user)[2].get(self.argument)
         if not groups:
             raise Http404
         return import_type.fields[self.argument], groups
@@ -199,27 +272,20 @@ class FixView(StepMixin, View):
         for alike in bulk.distinct(groups).values():
             first, *others = alike
             name = first['details'].get('current') or first['value']
+            maker = (first['details'].get('record') or {}).get('manufacturer') if info.name == 'device_type' else ''
+            if maker:
+                made += self._new_maker(import_, first, maker, made)
             for group in alike:
                 adds = group is first
                 text = (_('{type} {name} will be added') if adds else _('{type} "{value}" is set to {name}')).format(
                     type=capfirst(str(info.model._meta.verbose_name)), name=name, value=group['value'])
                 details = {'field': info.name, 'value': group['value'], 'scope': group['scope'],
-                           'to': {info.name: name}}
+                           'to': {info.name: name, **({'manufacturer': maker} if maker else {})}}
                 if adds:
                     details.update(type=info.model._meta.label_lower, data=bulk.new_object(info, first), yaml='')
                 (made if adds else same).append(fixes.make(
                     'add' if adds else 'value', key=group['key'], text=text, rows=group['rows'], **details))
-        failed = additions.try_all(import_.fixes, made, request)
-        if failed:
-            messages.warning(request, ngettext(
-                '{count} object cannot be added: {error}', '{count} objects cannot be added. The first error: {error}',
-                len(failed)).format(count=len(failed), error=next(iter(failed.values()))[:300]))
-            made = [fix for fix in made if fix['id'] not in failed]
-            names = {(tuple(fix['scope']), fix['to'][info.name]) for fix in made}
-            same = [fix for fix in same if (tuple(fix['scope']), fix['to'][info.name]) in names]
-        self._bundle(made + same, _('{count} {type} will be added').format(
-            count=len(made), type=info.model._meta.verbose_name_plural))
-        import_.fixes = import_.fixes + made + same
+        self._add_many(request, import_, info, made, same)
 
     def fix_blankall(self, request, import_):
         """Leave the field blank in all rows with a missing object."""
@@ -291,8 +357,32 @@ class FixView(StepMixin, View):
                 additions.try_out([*import_.fixes, *made[:index]], fix, request)
         except ValidationError as exc:
             return PanelView().render(request, import_, group, 'add', data, exc.messages, definition)
-        keep = [fix for fix in import_.fixes if fix['key'] != group['key']]
-        import_.fixes = keep + made
+        except PermissionDenied as exc:
+            return PanelView().render(request, import_, group, 'add', data, [str(exc)], definition)
+        self._keep_additions(import_, group, made)
+
+    def _keep_additions(self, import_, group, made):
+        if group['kind'] == 'required':
+            # The rows have no value that the new object could be found by, so all of them get it.
+            to = made[-1]['to']
+            made.append(fixes.make('default', key=group['key'], rows=group['rows'], to=to, text=_(
+                '{name} is used where the device type was missing').format(name=to['device_type'])))
+            self._bundle(made, made[-2]['text'])
+        import_.fixes = [fix for fix in import_.fixes if fix['key'] != group['key']] + made
+
+    @staticmethod
+    def _new_maker(import_, group, maker, made=()):
+        """[the fix that adds this manufacturer], or nothing when it exists or is added already."""
+        from dcim.models import Manufacturer
+
+        planned = {fix['to'].get('manufacturer') for fix in [*import_.fixes, *made] if fix['kind'] == 'add'}
+        if not maker or maker in planned or Manufacturer.objects.filter(name=maker).exists():
+            return []
+        original = (group['details'].get('record') or {}).get('manufacturer') or maker
+        return [fixes.make(
+            'add', text=_('Manufacturer {name} will be added').format(name=maker), rows=group['rows'],
+            field='manufacturer', value=original, scope=[], to={'manufacturer': maker}, type='dcim.manufacturer',
+            data={'name': maker})]
 
     def _additions(self, import_, group, info, data, definition):
         """The new object, and before it a manufacturer that does not exist either."""
@@ -304,17 +394,8 @@ class FixView(StepMixin, View):
         name = known_as.get(info.lookup) or known_as.get('name') or known_as.get('model') or ''
         to = {info.name: name}
         if info.name == 'device_type':
-            from dcim.models import Manufacturer
-
-            maker = known_as.get('manufacturer', '')
-            to['manufacturer'] = maker
-            planned = {fix['to'].get('manufacturer') for fix in import_.fixes if fix['kind'] == 'add'}
-            if maker and maker not in planned and not Manufacturer.objects.filter(name=maker).exists():
-                original = (group['details'].get('record') or {}).get('manufacturer') or maker
-                made.append(fixes.make(
-                    'add', text=_('Manufacturer {name} will be added').format(name=maker),
-                    rows=group['rows'], field='manufacturer', value=original, scope=[], to={'manufacturer': maker},
-                    type='dcim.manufacturer', data={'name': maker}))
+            to['manufacturer'] = known_as.get('manufacturer', '')
+            made += self._new_maker(import_, group, to['manufacturer'])
         text = _('{type} {name} will be added').format(
             type=capfirst(str(info.model._meta.verbose_name)), name=name)
         made.append(fixes.make(

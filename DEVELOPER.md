@@ -67,6 +67,20 @@ A fix answers a group of problems. The list on the import is applied to the
 rows at every check (`fixes.py`), so each fix can be taken back alone. New
 objects are fixes too and are created with the import (`additions.py`).
 
+## Device type library
+
+`device_type_library.zip` is a packed copy of the NetBox device type library
+(public domain, CC0), without its pictures. It is part of the plugin, so servers
+without internet access can use it and no data leaves NetBox. `library.py` matches
+and searches it. A definition is read only when its device type is added.
+
+Update it before a release:
+
+```bash
+git clone --depth 1 https://github.com/netbox-community/devicetype-library
+python scripts/build_library.py devicetype-library
+```
+
 ## Undo
 
 `undo.py` follows the change log entries of the import, newest first. It stops
