@@ -162,6 +162,7 @@
     if (button.closest('tr')) return; // the row itself shows it, and the button must not flicker
     setTimeout(() => { button.disabled = true; });
     setTimeout(() => {
+      if (!button.disabled) return; // the page was updated in the meantime
       const spinner = document.createElement('span');
       spinner.className = 'spinner-border spinner-border-sm me-2';
       spinner.setAttribute('aria-hidden', 'true');
@@ -213,7 +214,7 @@
   });
   showSelection();
 
-  // Skip Row, Include Row, Save Row and Skip Rows update the page in place: only what is different changes.
+  // Corrections, edited rows and new checks update the page in place: only what is different changes.
   // [data-nbi-refresh] loads the new content into the hidden #nbi-next. There htmx and NetBox prepare its buttons and
   // fields, before anything of it is visible.
   const refresh = document.querySelector('[data-nbi-refresh]');
@@ -235,7 +236,7 @@
       current = form.dataset.nbiStay;
       keepColumns = button.value !== 'save'; // an edited value can need a column of its own
       // The answer shows at once. The server confirms it a moment later.
-      const row = form.closest('tr');
+      const row = form.closest('tr[data-nbi-row]');
       if (row) {
         const skips = button.value === 'skip';
         row.classList.toggle('nbi-skipped', skips);
@@ -243,13 +244,72 @@
       }
       form.closest('.modal')?.querySelector('[data-bs-dismiss]')?.click();
       waiting += 1;
+      clearTimeout(timer);
       // One after another, because every answer changes the same import. The page is updated after the last one.
       last = last.then(async () => {
         const response = await fetch(url, { method: 'POST', body, redirect: 'manual' });
+        if (response.ok) return send(form, button); // a page that says what is wrong with the form
         if (response.type !== 'opaqueredirect') throw new Error(response.status);
+        form.closest('[data-nbi-panel]')?.replaceChildren();
         waiting -= 1;
         if (!waiting) refresh.dispatchEvent(new Event('nbi-refresh'));
       }).catch(() => window.location.reload()); // shows what was saved, or the page to sign in
+    });
+
+    // Sends a form the usual way, with the button that was clicked. Nothing was saved the first time.
+    const send = (form, button) => {
+      const action = document.createElement('input');
+      Object.assign(action, { type: 'hidden', name: button.name, value: button.value });
+      form.append(action);
+      HTMLFormElement.prototype.submit.call(form);
+    };
+
+    // The rows are checked again when something has changed: here, or in NetBox while the user was away. The server
+    // knows if a check is needed. A large file is checked in the background, and the page asks for the progress.
+    const PAUSE = 1500; // after a change, because the next one often follows at once
+    let timer = 0;
+    let isAsking = false;
+    const showChecking = text => {
+      const status = document.getElementById('nbi-status');
+      status.querySelector('[data-nbi-checking]').hidden = false;
+      status.querySelector('[data-nbi-checked]').hidden = true;
+      const progress = status.querySelector('[data-nbi-progress]');
+      if (text && progress.textContent !== text) progress.textContent = text;
+    };
+    const ask = async method => {
+      clearTimeout(timer);
+      if (isAsking || waiting) return;
+      isAsking = true;
+      // A small file is checked before the answer comes.
+      const slow = setTimeout(showChecking, 400);
+      let answer = null;
+      try {
+        const token = refresh.querySelector('[name=csrfmiddlewaretoken]').value;
+        const response = await fetch(refresh.dataset.nbiRefresh, { method, headers: { 'X-CSRFToken': token } });
+        answer = await response.json();
+      } catch { /* no connection for a moment, or signed out */ }
+      clearTimeout(slow);
+      isAsking = false;
+      if (waiting) return; // the answer is about the rows before the last change
+      if (!answer) {
+        timer = setTimeout(ask, 10000, 'POST');
+      } else if (answer.is_checking) {
+        showChecking(answer.text);
+        timer = setTimeout(ask, 2000, 'GET');
+      } else if (answer.is_done || !document.querySelector('#nbi-status [data-nbi-checking]').hidden) {
+        current = 'check';
+        keepColumns = true;
+        refresh.dispatchEvent(new Event('nbi-refresh'));
+      }
+    };
+    const checkLater = () => {
+      clearTimeout(timer);
+      if ('nbiWaiting' in content.dataset) timer = setTimeout(ask, PAUSE, 'POST');
+    };
+    if ('nbiWaiting' in content.dataset) checkLater(); else ask('POST');
+    // Back from another tab or window, where something may have been added to NetBox.
+    window.addEventListener('focus', () => {
+      if (!('nbiWaiting' in content.dataset)) ask('POST');
     });
 
     // The list keeps its rows and columns, so that nothing moves up into the place of a skipped row.
@@ -281,26 +341,36 @@
       if (!waiting) inPlace(() => change(content, fresh));
       for (const select of next.querySelectorAll('select')) select.tomselect?.destroy();
       next.replaceChildren();
+      if (!waiting) checkLater();
     });
 
-    // Runs `update` and keeps the row that was clicked, or else the list, where it is on the screen.
+    // Runs `update` and keeps in its place on the screen what the user is looking at.
     const inPlace = update => {
       const card = document.getElementById('nbi-rows');
-      // After Edit Rows, it is the first row on the screen: the line about the filter above the list can disappear.
-      const row = current === 'rows'
-        ? [...card.querySelectorAll('tr[data-nbi-row]')].find(item => item.getBoundingClientRect().top >= 0)
-        : current && card.querySelector(`tr[data-nbi-row="${current}"]`);
-      const part = current ? row : card;
-      const top = part?.getBoundingClientRect().top;
+      const top = part => part.getBoundingClientRect().top;
+      const isVisible = part => top(part) >= 0 && top(part) <= window.innerHeight;
+      let parts = [card];
+      if (current === 'problems' || current === 'check') {
+        // What is below the mouse, or else the first part on the screen that is still there afterwards.
+        const all = '[data-nbi-key], tr[data-nbi-row]';
+        parts = [...content.querySelectorAll(`:is(${all}):hover`)].reverse().concat(...content.querySelectorAll(all));
+      } else if (current === 'rows') {
+        // After Edit Rows, the first row: the line about the filter above the list can disappear.
+        parts = [...card.querySelectorAll('tr[data-nbi-row]')];
+      } else if (current) {
+        parts = [...card.querySelectorAll(`tr[data-nbi-row="${current}"]`)];
+      }
+      const places = parts.filter(isVisible).map(part => [part, top(part)]);
       update();
       showSelection();
       card.style.marginTop = '';
       content.style.paddingBottom = '';
-      if (!part || top < 0 || top > window.innerHeight) return; // the user is looking at something else
-      const moved = () => part.getBoundingClientRect().top - top;
+      const [part, before] = places.find(([item]) => item.isConnected) || [];
+      if (!part) return; // the user is looking at something else
+      const moved = () => top(part) - before;
       window.scrollBy({ top: moved(), behavior: 'instant' });
       // At the start or the end of the page, scrolling is not enough. Then a gap takes the place of what is gone.
-      if (moved() < -0.5) card.style.marginTop = `${-moved()}px`;
+      if (moved() < -0.5 && card.contains(part)) card.style.marginTop = `${-moved()}px`;
       if (moved() > 0.5) {
         content.style.paddingBottom = `${moved()}px`;
         window.scrollBy({ top: moved(), behavior: 'instant' });

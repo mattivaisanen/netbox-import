@@ -2,17 +2,18 @@
 import logging
 from datetime import timedelta
 
-from django.db import IntegrityError
+from django.db import IntegrityError, transaction
 from django.utils import timezone
 from django.utils.translation import gettext as _
 from rq.timeouts import JobTimeoutException
 
-from core.choices import JobStatusChoices
+from core.choices import JobNotificationChoices, JobStatusChoices
 from netbox.jobs import JobRunner, system_job
 from utilities.request import apply_request_processors, copy_safe_request
 
 from .access import error_text
 from .choices import ImportStatusChoices
+from .freshness import is_outdated
 from .models import Import
 from .progress import clear_progress, set_progress
 from .settings import get_number
@@ -20,20 +21,22 @@ from .settings import get_number
 logger = logging.getLogger('netbox.plugins.netbox_import')
 
 CHECK, IMPORT, UNDO = 'check', 'import', 'undo'
+#: A check in the background while the user keeps working on the import.
+CHECK_AGAIN = 'check_again'
 BUSY_STATUS = {
     CHECK: ImportStatusChoices.CHECKING, IMPORT: ImportStatusChoices.IMPORTING, UNDO: ImportStatusChoices.UNDOING,
 }
 
 
-def perform(import_, action, request):
-    """Do the work now, in this process."""
+def perform(import_, action, request, job=None):
+    """Do the work now, in this process. job: ends early when it is no longer the job of the import."""
     from .runner import Runner
     from .undo import undo
 
     if action == UNDO:
         undo(import_, request.user)
     else:
-        Runner(import_, request, save=action == IMPORT).run()
+        Runner(import_, request, save=action == IMPORT, job=job).run()
 
 
 def job_request(request):
@@ -53,6 +56,8 @@ def start(import_, action, request):
     done, False when it is queued or failed; import_.error then says why.
     """
     # Deleting takes NetBox about three times as long as adding.
+    Import.objects.filter(pk=import_.pk).update(job=None)  # ends a check that is running
+    import_.job = None
     work = import_.rows.count() * (3 if action == UNDO else 1)
     if work <= get_number('background_rows'):
         try:
@@ -73,6 +78,33 @@ def start(import_, action, request):
         return False
     Import.objects.filter(pk=import_.pk).update(job=job)
     import_.refresh_from_db()
+    return False
+
+
+def check_again(import_, request):
+    """
+    Check the rows again if a change was made since the last check, in the
+    import or in NetBox. A small file is checked now. Returns True if it was.
+    """
+    # The lock makes sure that two open pages do not start the same check.
+    with transaction.atomic():
+        if not Import.objects.select_for_update(skip_locked=True).only('pk').filter(pk=import_.pk).exists():
+            return False
+        import_ = Import.objects.defer('sheets').get(pk=import_.pk)
+        # After a failure the user decides, or else a check that cannot succeed would start again and again.
+        if import_.is_busy or import_.is_checking_again or import_.error or 'columns' not in import_.options or \
+                import_.is_checked and not is_outdated(import_):
+            return False
+        if import_.rows.count() <= get_number('background_rows'):
+            start(import_, CHECK, request)
+            return True
+        clear_progress(import_)
+        # Sent to the worker at the end of the transaction, so the job finds itself on the import.
+        import_.job = ImportJob.enqueue(
+            user=request.user, import_id=import_.pk, action=CHECK_AGAIN, request=job_request(request),
+            job_timeout=get_number('job_timeout'), notifications=JobNotificationChoices.NOTIFICATION_NEVER,
+        )
+        import_.save(update_fields=['job'])
     return False
 
 
@@ -116,12 +148,17 @@ class ImportJob(JobRunner):
 
     def run(self, import_id, action, request, *args, **kwargs):
         import_ = Import.objects.defer('sheets').get(pk=import_id)
+        is_again = action == CHECK_AGAIN
+        if is_again and import_.job_id != self.job.pk:
+            self.logger.info(f'{import_}: a newer check replaces this one')
+            return
         set_progress(import_, 0, 0)
         try:
             with apply_request_processors(request):
-                perform(import_, action, request)
+                perform(import_, action, request, self.job if is_again else None)
         except Exception as exc:
-            _record_failure(import_, exc)
+            if not is_again or Import.objects.filter(pk=import_.pk, job=self.job).exists():
+                _record_failure(import_, exc)
             raise
         finally:
             clear_progress(import_)

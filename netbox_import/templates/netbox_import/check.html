@@ -5,23 +5,31 @@
 {% block intro %}{{ subtitle }}. {% if import.has_written %}{% trans "Rows that have already been imported are not changed." %}{% else %}{% trans "Nothing is saved to NetBox yet." %}{% endif %}{% endblock %}
 
 {% block content %}
-{# Loads the part below again after a row was skipped. import.js then changes only what is different. #}
-<div data-nbi-refresh hx-get="{{ request.path }}?{{ request.GET.urlencode }}" hx-trigger="nbi-refresh" hx-target="#nbi-next" hx-select="#nbi-check" hx-swap="innerHTML"></div>
-<div id="nbi-check">
-{% if import.error %}<div class="alert alert-danger" role="alert">{{ import.error }}</div>{% endif %}
-
-{% if not import.is_checked %}
-  <div data-nbi-key="status" class="alert alert-info d-flex flex-wrap justify-content-between align-items-center gap-2" role="status">
-    <div class="nbi-grow">{% trans "Changes have been made since the last check. When you have corrected the problems, check the rows again." %}</div>
-    <form method="post" action="{% url 'plugins:netbox_import:import_fix' pk=import.pk %}" data-nbi-once>{% csrf_token %}
-      <button type="submit" name="action" value="check" class="btn btn-primary">{% trans "Check Again" %}</button>
-    </form>
+{# Loads the part below again after a change or a check. import.js then changes only what is different. #}
+<div data-nbi-refresh="{% url 'plugins:netbox_import:import_check_again' pk=import.pk %}" hx-get="{{ request.path }}?{{ request.GET.urlencode }}" hx-trigger="nbi-refresh" hx-target="#nbi-next" hx-select="#nbi-check" hx-swap="innerHTML">{% csrf_token %}</div>
+<div id="nbi-check"{% if is_waiting %} data-nbi-waiting{% endif %}>
+{% if import.error %}
+  <div data-nbi-key="error" class="alert alert-danger d-flex flex-wrap justify-content-between align-items-center gap-2" role="alert">
+    <div class="nbi-grow text-break">{{ import.error }}</div>
+    {% if not import.is_checked %}
+      <form method="post" action="{% url 'plugins:netbox_import:import_fix' pk=import.pk %}" data-nbi-once data-nbi-stay="problems">{% csrf_token %}
+        <button type="submit" name="action" value="check" class="btn btn-primary">{% trans "Try Again" %}</button>
+      </form>
+    {% endif %}
   </div>
-{% elif not has_problems and ready %}
-  <div data-nbi-key="status" class="alert alert-success d-flex gap-2" role="status"><i class="mdi mdi-check-circle fs-2" aria-hidden="true"></i><div>{% trans "All rows are ready to import." %}</div></div>
-{% elif not has_problems and not left %}
-  <div data-nbi-key="status" class="alert alert-info d-flex gap-2" role="status"><i class="mdi mdi-information-outline fs-2" aria-hidden="true"></i><div>{% trans "There is nothing to import. All rows already match NetBox or are skipped." %}</div></div>
 {% endif %}
+
+{# Always one line, so that nothing moves when a check starts or ends. #}
+<div data-nbi-key="status" id="nbi-status" class="mb-3" role="status">
+  <div data-nbi-checking{% if not is_waiting %} hidden{% endif %}><span class="spinner-border spinner-border-sm text-secondary me-2" aria-hidden="true"></span><span data-nbi-progress>{% trans "Checking the rows" %}</span></div>
+  <div data-nbi-checked{% if is_waiting %} hidden{% endif %}>
+    {% if not import.is_checked %}<i class="mdi mdi-alert text-danger me-1" aria-hidden="true"></i>{% trans "The rows are not checked." %}
+    {% elif has_problems %}<i class="mdi mdi-information-outline text-secondary me-1" aria-hidden="true"></i>{% trans "The rows are checked again automatically after every change." %}
+    {% elif ready %}<i class="mdi mdi-check-circle text-green me-1" aria-hidden="true"></i><strong>{% trans "All rows are ready to import." %}</strong>
+    {% elif not left %}<i class="mdi mdi-information-outline text-secondary me-1" aria-hidden="true"></i>{% trans "There is nothing to import. All rows already match NetBox or are skipped." %}{% endif %}
+    {% if checked %}<span class="text-secondary">{% blocktrans with time=checked|isodatetime:"minutes" %}Last check: {{ time }}{% endblocktrans %}</span>{% endif %}
+  </div>
+</div>
 
 {% if has_problems or fixes %}
 <div class="card mb-3" id="nbi-problems">
@@ -36,7 +44,7 @@
     {% endif %}
     {% for fix in fixes %}
       <div class="list-group-item" data-nbi-key="{{ fix.id }}">
-        <form method="post" action="{% url 'plugins:netbox_import:import_fix' pk=import.pk %}" class="d-flex flex-wrap justify-content-between align-items-center gap-2" data-nbi-once>
+        <form method="post" action="{% url 'plugins:netbox_import:import_fix' pk=import.pk %}" class="d-flex flex-wrap justify-content-between align-items-center gap-2" data-nbi-once data-nbi-stay="problems">
           {% csrf_token %}
           <input type="hidden" name="id" value="{{ fix.id }}">
           <div class="nbi-grow text-break"><i class="mdi mdi-check-circle text-green me-1" aria-hidden="true"></i>{{ fix.text }}</div>
@@ -45,7 +53,7 @@
         {% if fix.fixes %}
           <details class="ms-4">
             <summary class="text-secondary">{% trans "Show details" %}</summary>
-            <form method="post" action="{% url 'plugins:netbox_import:import_fix' pk=import.pk %}" class="nbi-list" data-nbi-once>
+            <form method="post" action="{% url 'plugins:netbox_import:import_fix' pk=import.pk %}" class="nbi-list" data-nbi-once data-nbi-stay="problems">
               {% csrf_token %}<input type="hidden" name="action" value="undo">
               {% for item in fix.fixes %}
                 <div class="d-flex justify-content-between align-items-center gap-2">
@@ -70,7 +78,7 @@
       {% include 'netbox_import/inc/networks.html' %}
     {% elif mask_count %}
       <div class="list-group-item">
-        <form method="post" action="{% url 'plugins:netbox_import:import_fix' pk=import.pk %}" class="d-flex flex-wrap justify-content-between align-items-center gap-2" data-nbi-once>
+        <form method="post" action="{% url 'plugins:netbox_import:import_fix' pk=import.pk %}" class="d-flex flex-wrap justify-content-between align-items-center gap-2" data-nbi-once data-nbi-stay="problems">
           {% csrf_token %}
           <div class="nbi-grow">
             <i class="mdi mdi-information-outline text-secondary me-1" aria-hidden="true"></i><strong>{% blocktrans count counter=mask_count %}{{ counter }} address has no matching prefix in NetBox{% plural %}{{ counter }} addresses have no matching prefix in NetBox{% endblocktrans %}</strong>
@@ -210,14 +218,15 @@
 
 <div class="card" id="nbi-summary"><div class="card-body d-flex flex-wrap justify-content-between align-items-center gap-3">
   <div class="nbi-grow">
-    {% if import.is_checked and ready %}<div>{% blocktrans %}<strong>This import will</strong> {{ summary }}.{% endblocktrans %}{% if needs_approval %} {% trans "Changes that require approval are applied after they are approved." %}{% endif %}</div>{% endif %}
-    {% if left %}<div class="text-secondary">{% blocktrans count counter=left %}{{ counter }} row with problems is not imported yet.{% plural %}{{ counter }} rows with problems are not imported yet.{% endblocktrans %}</div>{% endif %}
+    {% if not import.is_checked %}<div>{% trans "You can import the rows when the check is complete." %}</div>
+    {% elif ready %}<div>{% blocktrans %}<strong>This import will</strong> {{ summary }}.{% endblocktrans %}{% if needs_approval %} {% trans "Changes that require approval are applied after they are approved." %}{% endif %}</div>{% endif %}
+    {% if left and import.is_checked %}<div class="text-secondary">{% blocktrans count counter=left %}{{ counter }} row with problems is not imported yet.{% plural %}{{ counter }} rows with problems are not imported yet.{% endblocktrans %}</div>{% endif %}
   </div>
   <div class="btn-list">
     {% if left and import.is_checked %}<a class="btn btn-outline-secondary" href="{% url 'plugins:netbox_import:import_problems' pk=import.pk %}"><i class="mdi mdi-download me-1" aria-hidden="true"></i>{% trans "Download Rows With Problems" %}</a>{% endif %}
-    {% if import.is_checked and ready %}
+    {% if ready %}
       <form method="post" action="{% url 'plugins:netbox_import:import_run' pk=import.pk %}" data-nbi-once>{% csrf_token %}
-        <button type="submit" class="btn btn-primary">{% blocktrans count counter=ready %}Import {{ counter }} Row{% plural %}Import {{ counter }} Rows{% endblocktrans %}</button>
+        <button type="submit" class="btn btn-primary"{% if not import.is_checked %} disabled{% endif %}>{% blocktrans count counter=ready %}Import {{ counter }} Row{% plural %}Import {{ counter }} Rows{% endblocktrans %}</button>
       </form>
     {% endif %}
   </div>

@@ -226,10 +226,9 @@ class FixView(StepMixin, View):
         response = handler(request, import_)
         if response is not None:
             return response
-        import_.is_checked = False
-        import_.save(update_fields=['fixes', 'is_checked'])
+        import_.save_change('fixes')
         if import_.rows.count() > get_number('background_rows'):
-            # Checking takes a while. Let people make all their fixes first.
+            # Checking takes a while. The page starts it, and the user can go on with the next problem.
             return redirect('plugins:netbox_import:import_check', pk=pk)
         return check(import_, request)
 
@@ -711,7 +710,7 @@ class FixView(StepMixin, View):
             state=RowStateChoices.UNCHECKED)
 
     def fix_check(self, request, import_):
-        return check(import_, request)
+        """Try again after a check that failed. Nothing changes, but every action here leads to a check."""
 
 
 def _show_skipped(import_, numbers):
@@ -874,8 +873,7 @@ class RowView(StepMixin, View):
             if from_library:
                 self.add_from_library(request, import_, import_type, row, from_library)
         row.save(update_fields=['edits', 'skip', 'state'])
-        import_.is_checked = False
-        import_.save(update_fields=['is_checked', 'fixes'])
+        import_.save_change('fixes')
         response = redirect('plugins:netbox_import:import_check', pk=pk)
         if import_.rows.count() <= get_number('background_rows'):
             response = check(import_, request)

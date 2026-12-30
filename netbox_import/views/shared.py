@@ -22,11 +22,12 @@ class StepMixin(ConditionalLoginRequiredMixin):
     """Finds the import and makes sure that this user may work on it."""
     #: Views that change something must wait until a background job is done.
     needs_idle = True
+    queryset = Import.objects.defer('sheets')
 
     def get_import(self, request, pk):
         # The whole file is read from the database only by the pages that use it.
         import_ = get_object_or_404(
-            Import.objects.select_related('object_type', 'job', 'user').defer('sheets'), pk=pk)
+            self.queryset.select_related('object_type', 'job', 'user'), pk=pk)
         if not is_owner(request.user, import_) and \
                 not Import.objects.restrict(request.user, 'change').filter(pk=pk).exists():
             raise Http404

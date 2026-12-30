@@ -1,7 +1,7 @@
 {% load i18n %}
 {% comment %}The networks of addresses without a prefix. The form to add one opens below the list.{% endcomment %}
 <div data-nbi-key="networks" class="list-group-item">
-  <form method="post" action="{% url 'plugins:netbox_import:import_fix' pk=import.pk %}" id="nbi-networks" data-nbi-once>{% csrf_token %}</form>
+  <form method="post" action="{% url 'plugins:netbox_import:import_fix' pk=import.pk %}" id="nbi-networks" data-nbi-once data-nbi-stay="problems">{% csrf_token %}</form>
   <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
     <div class="nbi-grow">
       <i class="mdi mdi-information-outline text-secondary me-1" aria-hidden="true"></i><strong>{% blocktrans count counter=address_count %}{{ counter }} address has no matching prefix in NetBox{% plural %}{{ counter }} addresses have no matching prefix in NetBox{% endblocktrans %}</strong>
@@ -31,7 +31,7 @@
   </div>
   <div id="panel-networks" data-nbi-panel></div>
   {% if mask_count %}
-    <form method="post" action="{% url 'plugins:netbox_import:import_fix' pk=import.pk %}" class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-3" data-nbi-once>
+    <form method="post" action="{% url 'plugins:netbox_import:import_fix' pk=import.pk %}" class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-3" data-nbi-once data-nbi-stay="problems">
       {% csrf_token %}
       <div class="nbi-grow text-secondary">{% blocktrans count counter=mask_count %}{{ counter }} address without a mask is imported with /32 (/128 for IPv6), unless you add its prefix or select another mask.{% plural %}{{ counter }} addresses without a mask are imported with /32 (/128 for IPv6), unless you add their prefixes or select another mask.{% endblocktrans %}</div>
       {% include 'netbox_import/inc/mask.html' %}

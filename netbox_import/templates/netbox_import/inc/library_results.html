@@ -1,5 +1,5 @@
 {% load i18n %}
-<form method="post" action="{% url 'plugins:netbox_import:import_fix' pk=import.pk %}" data-nbi-once>
+<form method="post" action="{% url 'plugins:netbox_import:import_fix' pk=import.pk %}" data-nbi-once data-nbi-stay="problems">
   {% csrf_token %}
   <input type="hidden" name="key" value="{{ group.key }}">
   {% if found %}

@@ -104,8 +104,7 @@ class ColumnsView(StepMixin, View):
                                lines=constant_lines(request.POST))
         self.remember(request, import_, options)
         import_.options = options
-        import_.is_checked = False
-        import_.save(update_fields=['options', 'fixes', 'is_checked'])
+        import_.save_change('options', 'fixes')
         return check(import_, request)
 
     def remember(self, request, import_, options):

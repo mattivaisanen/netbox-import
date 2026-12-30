@@ -194,8 +194,7 @@ class EditRowsView(StepMixin, View):
                 fix.update(bundle=name, bundle_text=_('{count} values are changed in {rows}').format(
                     count=len(made), rows=where))
         import_.fixes = [*import_.fixes, *made]
-        import_.is_checked = False
-        import_.save(update_fields=['fixes', 'is_checked'])
+        import_.save_change('fixes')
         if import_.rows.count() > get_number('background_rows'):
             show_values(import_, request.user, numbers, names)
             return redirect('plugins:netbox_import:import_check', pk=import_.pk)

@@ -130,9 +130,17 @@ types with a similar but not identical name, because they are usually other mode
 | A date format is ambiguous | Select day/month/year or month/day/year |
 | A description is longer than 200 characters | Move it to Comments or shorten it |
 
-Every correction can be undone. Files with more than 50 rows are checked in the
-background. This takes about 20 seconds for 500 devices with IP addresses.
-Correct all problems first, and then select **Check Again**.
+Every correction can be undone.
+
+The rows are checked again automatically after every correction. They are also checked
+when you return to the page and something that the file uses was changed in NetBox, for
+example after you added a missing site in another tab. The page is updated in place, so
+what you have typed, selected or opened stays.
+
+Files with more than 50 rows are checked in the background. The first check takes about
+20 seconds for 500 devices with IP addresses. Later checks are shorter, because only the
+rows that can have a different result are checked. You can continue with the next problem
+in the meantime. **Import** is available when the check is complete.
 
 To see only the rows of one problem, select **Show Rows** next to it. The list of
 rows can also be filtered:
