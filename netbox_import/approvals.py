@@ -73,9 +73,10 @@ def _requests_of(import_):
 
 def has_removed(import_):
     """True if new objects of the import may be gone: not approved, sent back, or saved again in a revision."""
+    if not is_active() or not import_.request_ids:
+        return False
     known = (public.STATUS_PENDING, public.STATUS_APPLIED)
-    return is_active() and bool(import_.request_ids) and (
-        _requests_of(import_).exclude(status__in=known).exists() or bool(_saved_again(import_, known)))
+    return _requests_of(import_).exclude(status__in=known).exists() or bool(_saved_again(import_, known))
 
 
 def waiting_objects(import_, user=None):
