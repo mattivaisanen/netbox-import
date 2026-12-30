@@ -1,0 +1,6 @@
+{% load i18n %}
+{% comment %}The mask for addresses that have none and are in no prefix.{% endcomment %}
+<div class="btn-list align-items-center">
+  <div><select name="length" class="form-select" aria-label="{% trans "Mask for IPv4 addresses" %}">{% for length in mask_lengths %}<option value="{{ length }}"{% if length == 24 %} selected{% endif %}>/{{ length }}</option>{% endfor %}</select></div>
+  <button type="submit" name="action" value="mask" class="btn btn-outline-primary">{% trans "Use This Mask" %}</button>
+</div>

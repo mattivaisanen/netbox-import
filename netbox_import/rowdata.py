@@ -55,6 +55,8 @@ class RowData:
     addresses: list = dataclasses.field(default_factory=list)
     #: Lists of parts: {'interfaces': [{...}]}.
     parts: dict = dataclasses.field(default_factory=dict)
+    #: Name of the VRF that the addresses are looked up in. Blank for the global table.
+    vrf: str = ''
     #: Name for a new management interface, from the VLAN of the prefix. Blank without one.
     vlan_name: str = ''
     #: Name of the interface that got the management address.
@@ -363,7 +365,8 @@ class RowBuilder:
                 raise ValueProblem(_('Each row must have one IP address.'))
             del data.record[name]
             return
-        vrf = self.masks.vrf(data.record.get('vrf') if name == 'address' else self.options.get('mgmt_vrf'))
+        data.vrf = (data.record.get('vrf') if name == 'address' else self.options.get('mgmt_vrf')) or ''
+        vrf = self.masks.vrf(data.vrf)
         found = []
         for address in addresses:
             network, source = self.masks.with_mask(address, vrf)

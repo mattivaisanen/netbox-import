@@ -30,7 +30,17 @@ from netbox.context import events_queue
 from utilities.exceptions import AbortRequest
 from utilities.forms.utils import restrict_form_fields
 
-from . import additions, approvals, fixes, hooks, lifecycle, masks, values, words  # noqa: F401 (hooks works by itself)
+from . import (  # noqa: F401 (hooks works by itself)
+    additions,
+    approvals,
+    fixes,
+    hooks,
+    lifecycle,
+    masks,
+    prefixes,
+    values,
+    words,
+)
 from .access import error_text, may, require
 from .choices import ImportStatusChoices, RowStateChoices
 from .groups import Groups
@@ -105,7 +115,7 @@ class Runner:
         self.view = self.type.view_class()
         self.options = import_.options
         self.fixes = fixes.Fixes(import_.fixes)
-        self.masks = masks.Masks(self.user, self.options.get('mask') != 'host', self.fixes.masks)
+        self.masks = masks.Masks(self.user, self.options.get('mask') != 'host', self.fixes.masks, self.fixes.prefixes)
         self.builder = RowBuilder(import_, self.type, self.fixes, self.masks)
         self.groups = Groups(self.type, self.user)
         if save:
@@ -121,6 +131,7 @@ class Runner:
         self.notes = Counter()
         self.mask_prefixes = Counter()
         self.no_prefix = Counter()
+        self.networks = []  # without a prefix, see prefixes.missing()
         self.names = TakenNames()
         self._look_again = 0  # when to ask again what is taken
         self._known = {}
@@ -161,7 +172,7 @@ class Runner:
         if self.fixes.rack_location:
             self._use_rack_locations(active)
         self._find_duplicates(active)
-        additions.create(self.import_.fixes, self.request, built=active if self.save else None)
+        self._create_missing(active)
         self._prepare_lifecycle(active)
         todo = built if self.save else self._not_checked_yet(built)
         for count, data in enumerate(todo, start=1):
@@ -175,6 +186,19 @@ class Runner:
         # Remarks are about the whole file, also about rows that did not have to be checked again.
         for data in built:
             self._count(data)
+        self.networks = prefixes.missing([data for data in built if data.row.state != STATES.SKIPPED], self.masks)
+
+    def _create_missing(self, active):
+        """Save the new objects of this import. A new prefix can belong to a new site, so prefixes come last."""
+        wanted = prefixes.used_by(self.fixes.prefixes, active) if self.save else self.fixes.prefixes
+        additions.create(self.import_.fixes, self.request, built=active if self.save else None,
+                         sites={fix['site'] for fix in wanted})
+        for fix, error in prefixes.create(wanted, self.user, self.masks):
+            # The addresses must not be imported as if their prefix existed.
+            message = _('Prefix {prefix} cannot be added: {error}').format(prefix=fix['prefix'], error=error)
+            for data in prefixes.rows_of(fix, active):
+                name = 'mgmt_ip' if 'mgmt_ip' in data.record else 'address'
+                data.problems.append(Problem('other', name, fix['prefix'], message=message))
 
     def _prepare_lifecycle(self, built):
         """Read the lifecycle dates of the device types, and find device types with different ones."""
@@ -884,6 +908,7 @@ class Runner:
             'notes': dict(self.notes),
             'mask_prefixes': dict(self.mask_prefixes.most_common(5)),
             'no_prefix': dict(self.no_prefix.most_common(5)),
+            'networks': self.networks,
         }
         import_.checked_by = self.user
         import_.is_checked = True
