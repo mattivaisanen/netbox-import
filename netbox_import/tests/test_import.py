@@ -26,11 +26,11 @@ from dcim.models import (
     Rack,
     Site,
 )
-from extras.models import CachedValue
+from extras.models import CachedValue, ConfigTemplate, Tag
 from ipam.models import VLAN, VRF, IPAddress, Prefix
 from netbox.registry import registry
 from netbox.views.generic import BulkImportView
-from users.models import ObjectPermission, Owner, User
+from users.models import ObjectPermission, Owner, OwnerGroup, User
 from virtualization.models import Cluster, ClusterType, VirtualMachine
 
 from .. import fixes, readers
@@ -442,7 +442,7 @@ class FlowTest(ImportTestCase):
 
         # The racks are those of the selected site. Values that differ for each row are not offered.
         fields = shown(row=['3', '4'], **{'field-site': 'Pine Yard'})
-        self.assertEqual([key for key, _label in fields['field-rack']['options'] if key], ['Pine Yard 1'])
+        self.assertEqual([key for key, _label in fields['field-rack']['options'] if key], ['+new', 'Pine Yard 1'])
         self.assertNotIn('field-name', fields)
 
         def values():
@@ -1184,7 +1184,7 @@ class PermissionTest(ImportTestCase):
             'Robin Sample': ('missing', True), 'Kim van Example': ('missing', True)})
         for name, group in groups.items():
             form = self.client.get(self.page('import_panel', import_), {'key': group['key'], 'action': 'add'}).context
-            self.assertEqual([(item['name'], item['value']) for item in form['inputs']], [('data-name', name)])
+            self.assertEqual({item['name']: item['value'] for item in form['inputs']}['data-name'], name)
             self.fix(import_, 'add', group['key'], **{'data-name': name})
         self.assertFalse(Owner.objects.exists())
         self.import_rows(import_)
@@ -1211,6 +1211,119 @@ class PermissionTest(ImportTestCase):
         self.assertContains(page, 'You do not have permission to add it.')
         self.assertEqual(self.client.post(self.page('import_fix', import_), {
             'action': 'add', 'key': page.context['groups'][0]['key'], 'data-name': 'Robin Sample'}).status_code, 404)
+
+    def add_all(self, import_, **values):
+        """Add what is missing, one problem after another. `values`: what is entered for a field of the row."""
+        for _count in range(20):
+            groups = self.client.get(self.page('import_check', import_)).context['groups']
+            group = next((group for group in groups if group['kind'] in ('missing', 'remark')), None)
+            if group is None:
+                return
+            if group['kind'] == 'remark':
+                self.fix(import_, 'remark:keep', group['key'])
+                continue
+            form = self.client.get(self.page('import_panel', import_), {'key': group['key'], 'action': 'add'}).context
+            page = self.fix(import_, 'add', group['key'], **{
+                **{item['name']: item['value'] for item in (*form['inputs'], *form['more'])},
+                **values.get(group['field'], {})})
+            self.assertFalse(page.context.get('errors'), group['field'])
+        self.fail('Some objects are still missing.')
+
+    def test_every_object_of_a_device(self):
+        """Whatever a device can refer to is added with the import, also with a long name."""
+        maker = self.device_type.manufacturer
+        DeviceType.objects.create(manufacturer=maker, model='Chassis', slug='chassis', subdevice_role='parent')
+        DeviceType.objects.create(manufacturer=maker, model='Blade', slug='blade', subdevice_role='child', u_height=0)
+        head = ['Name', 'Site', 'Manufacturer', 'Model', 'Role', 'Status', 'Tenant', 'Platform', 'Location', 'Rack',
+                'Virtual chassis', 'VC position', 'Cluster', 'Config template', 'Owner', 'Tags', 'Parent', 'Device bay']
+        base = ['Birch Hall', 'Acme', 'Blade', 'Access', 'active']
+        import_, _page = self.check(
+            ['sw-1', 'Oak Court North', 'New Maker Limited', 'Model With Words', 'Role With Words', 'active',
+             'Tenant With Words', 'Platform With Words', 'Room Behind Stairs', 'Rack Near Window', 'Stack With Words',
+             '1', 'Cluster With Words', 'Template With Words', 'Team With Words', 'Tag With Words,Second Tag'],
+            ['blade-1', *base, *[None] * 10, 'Chassis With Words', 'Bay With Words'], headers=head)
+        self.add_all(
+            import_, cluster={'data-type': '+new', 'data-type-new': 'Type With Words'},
+            config_template={'data-template_code': 'hostname {{ device.name }}'},
+            parent={'data-role': 'Access', 'data-manufacturer': 'Acme', 'data-device_type': 'Chassis'})
+        self.assertFalse(Tag.objects.exists())
+        self.import_rows(import_)
+        self.assertEqual(import_.status, 'imported')
+        device = Device.objects.get(name='sw-1')
+        self.assertEqual([str(getattr(device, name)) for name in (
+            'site', 'device_type', 'role', 'tenant', 'platform', 'location', 'rack', 'virtual_chassis', 'cluster',
+            'config_template', 'owner')], [
+                'Oak Court North', 'Model With Words', 'Role With Words', 'Tenant With Words', 'Platform With Words',
+                'Room Behind Stairs', 'Rack Near Window', 'Stack With Words', 'Cluster With Words',
+                'Template With Words', 'Team With Words'])
+        self.assertEqual(device.cluster.type.name, 'Type With Words')
+        self.assertEqual(sorted(device.tags.values_list('name', flat=True)), ['Second Tag', 'Tag With Words'])
+        bay = Device.objects.get(name='blade-1').parent_bay
+        self.assertEqual((bay.name, bay.device.name), ('Bay With Words', 'Chassis With Words'))
+        self.client.post(self.page('import_undo', import_), follow=True)
+        self.assertFalse(Device.objects.exists() or ConfigTemplate.objects.exists() or ClusterType.objects.exists())
+
+    def test_details_of_new_owners(self):
+        """A new owner gets its group, description and users. The group can be new too, with the permission for it."""
+        head = ['Name', 'Site', 'Manufacturer', 'Model', 'Role', 'Status', 'Owner']
+        rows = [[f'sw-{number}', 'Birch Hall', 'Acme', 'Switch 24', 'Access', 'active', f'Owner {number}']
+                for number in range(1, 22)]
+        import_, page = self.check(rows[0], headers=head)
+        key = page.context['groups'][0]['key']
+        details = {'data-name': 'Owner 1', 'data-group': '+new', 'data-group-new': 'Teams', 'data-users': ['admin'],
+                   'data-description': 'Looks after the switches'}
+        page = self.fix(import_, 'add', key, **{**details, 'data-description': 'x' * 300})
+        self.assertContains(page, 'Description: ')
+        self.assertContains(page, 'value="Teams"')  # nothing that was entered is lost
+        self.fix(import_, 'add', key, **details)
+        self.assertFalse(OwnerGroup.objects.exists())
+        self.import_rows(import_)
+        owner = Owner.objects.get()
+        self.assertEqual((owner.group.name, owner.description, owner.users.get()), (
+            'Teams', 'Looks after the switches', self.admin))
+        self.client.post(self.page('import_undo', import_), follow=True)
+        self.assertFalse(Owner.objects.exists() or OwnerGroup.objects.exists())
+
+        # Many owners at once get the same group.
+        import_, page = self.check(*rows, headers=head)
+        self.assertEqual([item['count'] for item in page.context['missing']], [21])
+        self.assertContains(self.client.get(self.page('import_panel', import_), {'missing': 'owner'}), 'data-group')
+        self.fix(import_, 'addall:owner', **{'data-group': '+new', 'data-group-new': 'Teams'})
+        self.import_rows(import_)
+        self.assertEqual(OwnerGroup.objects.get(name='Teams').members.count(), 21)
+
+        self.log_in_limited(
+            (Import, ['add', 'view'], None), (Device, ['add', 'view'], None), (Owner, ['add', 'view'], None),
+            *((model, ['view'], None) for model in (Site, Manufacturer, DeviceType, DeviceRole, OwnerGroup)))
+        import_, page = self.check(['sw-99', *rows[0][1:6], 'Owner 99'], headers=head)
+        key = page.context['groups'][0]['key']
+        form = self.client.get(self.page('import_panel', import_), {'key': key, 'action': 'add'}).context
+        group = next(item for item in form['inputs'] if item['name'] == 'data-group')
+        self.assertEqual([value for value, _label in group['options']], ['', 'Teams'])
+        page = self.fix(import_, 'add', key, **{**details, 'data-name': 'Owner 99', 'data-group-new': 'Others'})
+        self.assertContains(page, 'You do not have permission to add this owner group.')
+
+    def test_enter_a_new_name_for_rows(self):
+        """A name that is entered for rows is reported as missing, so that it can be added with its details."""
+        row = ['Birch Hall', 'Acme', 'Switch 24', 'Access', 'active', None, None]
+        import_, page = self.check(
+            ['sw-1', *row], ['sw-2', *row], constant=['owner'],
+            **{'constant-owner': '+new', 'constant-owner-new': 'Network Team One'})
+        self.assertEqual([group['title'] for group in page.context['groups']], [
+            'Owner "Network Team One" does not exist'])
+        self.client.post(self.page('import_row', import_, number=2), {
+            'action': 'save', 'field-location': '+new', 'field-location-new': 'Room By Stairs'})
+        self.client.post(self.page('import_rows', import_), {
+            'action': 'save', 'row': '2,3', 'field-tenant': '+new', 'field-tenant-new': 'Tenant X'})
+        page = self.client.get(self.page('import_check', import_))
+        self.assertEqual({group['title'] for group in page.context['groups']}, {
+            'Owner "Network Team One" does not exist', 'Tenant "Tenant X" does not exist',
+            'Location "Room By Stairs" does not exist in Birch Hall'})
+        self.add_all(import_)
+        self.import_rows(import_)
+        self.assertEqual(
+            list(Device.objects.order_by('name').values_list('owner__name', 'tenant__name', 'location__name')),
+            [('Network Team One', 'Tenant X', 'Room By Stairs'), ('Network Team One', 'Tenant X', None)])
 
     def test_new_manufacturer_needs_permission(self):
         self.log_in_limited(

@@ -104,6 +104,11 @@ rows at every check (`fixes.py`), so each fix can be taken back alone. New
 objects are fixes too and are created with the import (`additions.py`). Owners can be
 added this way (`import_types.addable_type`), although a file of owners is not imported here.
 
+The form for a new object has the fields of NetBox's import form (`additions.all_fields`).
+An object that is entered there by its name is an `add` fix of its own, marked `nested`. It
+comes before the object that needs it, and no value of the file is matched to it.
+`additions.used_by` follows these references, so an import creates only what its rows need.
+
 Missing prefixes (`prefixes.py`) are `prefix` fixes. No field of a row names a prefix, so
 they are not problems but notes. `masks.py` counts them before they are saved. If one
 cannot be saved, the rows with its addresses get a problem.

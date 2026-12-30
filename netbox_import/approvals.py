@@ -138,7 +138,7 @@ def _state_of(row, requests, object_type):
     The state of a row whose requests were open. requests: {ID: (status,
     [content type ID, object ID])} of its import.
     """
-    # Rows from before version 0.12.0 do not know their requests. Those about the same object are used then.
+    # Rows from before version 0.13.0 do not know their requests. Those about the same object are used then.
     own = [requests[pk][0] for pk in row.requests if pk in requests] if row.requests else [
         status for status, target in requests.values() if target == [object_type, row.object_id]
     ] or [status for status, _target in requests.values()]

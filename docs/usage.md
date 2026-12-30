@@ -117,9 +117,8 @@ types with a similar but not identical name, because they are usually other mode
 | Device types do not exist, but are in the device type library | Add the selected device types |
 | An object does not exist in NetBox | Use a similar object, add it, select another, or leave the field blank |
 | A site or location is a street address | Use the site that has this physical address in NetBox |
-| Many locations or racks do not exist | Add all of them, or leave the field blank |
-| An owner does not exist in NetBox | Add it with its name. Its users and groups can be selected in NetBox later |
-| A column contains other text, such as a remark in the IP address column | Move the text to Comments, or remove it |
+| Many objects of one type do not exist, such as locations | Add all of them, add them with details that they share, or leave the field blank |
+| A column contains other text, such as a remark in the IP address column | Move the text to Comments, or remove it. For a location or a rack, it can also be used as the name |
 | A rack is in another location than the device | Use the location of the rack, or leave the rack blank |
 | A value is not valid | Use the suggested value or select another |
 | A required value is missing | Set one value for all affected rows, or skip them |
@@ -219,6 +218,25 @@ location is left blank.
 - If several sites have the same address, select the correct one.
 - If the row already has a site and the address belongs to another one, nothing is
   suggested, and the problem names the other site.
+
+### New objects
+
+Everything that a row refers to can be added on Check Rows, for example a site, role,
+tenant, owner, cluster or tag. You need the permission to add objects of that type.
+Nothing is created until you import the rows, and only what the imported rows use.
+
+- The form shows the required and the most common fields. The others are under
+  **Additional fields**.
+- If the new object refers to something that does not exist either, select **Add new** in
+  that list and enter a name. For example, a new owner can get a new owner group. It is
+  added with its name only, so add other details in NetBox later.
+- **Add With Details** is shown when many objects of one type are missing. The values that
+  you enter apply to all of them.
+- To use a new object for rows that do not have it in the file, select **Add new** in
+  **Edit Row**, **Edit Rows** or **Add Values to Every Row** and enter its name. It is then
+  listed under Problems, where you add it.
+
+A new parent device needs a device type with device bays.
 
 ### New device types
 

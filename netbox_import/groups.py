@@ -205,8 +205,8 @@ def describe(group, import_type, user):
         elif details.get('address_of'):
             shown['text'] = rows + ' ' + _('This is the physical address of another site: {sites}.').format(
                 sites=', '.join(details['address_of'][:values.MAX_SUGGESTIONS]))
-        shown['can_add'] = info.kind == 'object' and can_add(user, info.model)
-        if info.kind == 'object' and not shown['can_add']:
+        shown['can_add'] = can_add(user, info.model)
+        if not shown['can_add']:
             shown['text'] += ' ' + (_('You do not have permission to add it.') if is_addable(info.model)
                                     else _('Add it in NetBox first, or select another one.'))
         if group['field'] == 'device_type':
@@ -268,7 +268,8 @@ def describe(group, import_type, user):
         texts = details.get('texts', [])
         shown['text'] = _('For example: {texts}.').format(texts=', '.join(f'"{text[:60]}"' for text in texts[:4]))
         shown.update(is_remark=True, can_edit=count == 1, can_skip=False, has_comments='comments' in import_type.fields,
-                     can_keep=group['field'] in ('serial', 'asset_tag'))
+                     can_keep=group['field'] in ('serial', 'asset_tag', *values.PLACES),
+                     is_name=group['field'] in values.PLACES)
     elif kind == 'rack_location':
         shown['title'] = ngettext('{count} row has a rack that is not in its location',
                                   '{count} rows have a rack that is not in their location', count).format(count=count)

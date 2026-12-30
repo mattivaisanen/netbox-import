@@ -6,7 +6,8 @@ import and are applied to the rows again at every check, so each one can be
 taken back alone. Fixes made with one click share a `bundle` and are listed as one. Kinds:
 
 - value:   a value in the file means something else. {field, value, scope, to: {field: text}}
-- add:     a missing object is created with the import. As value, with {type, data, yaml}
+- add:     a missing object is created with the import. As value, with {type, data, yaml}. `nested` is set for one
+  that another new object needs, such as the group of a new owner. No value of the file means that one
 - default: a value for every row where a required field is blank. {to: {field: text}}. With {field, scope}, only for
   rows with that scope: a device type is asked for each manufacturer
 - clear:   leave a field blank in some rows. {field, rows}
@@ -53,7 +54,8 @@ class Fixes:
         for fix in fixes:
             kind = fix['kind']
             if kind in ('value', 'add'):
-                self.values[(fix['field'], fix['value'], tuple(fix.get('scope') or ()))] = fix['to']
+                if not fix.get('nested'):
+                    self.values[(fix['field'], fix['value'], tuple(fix.get('scope') or ()))] = fix['to']
                 if kind == 'add':
                     self.additions.append(fix)
             elif kind == 'default':
@@ -118,7 +120,7 @@ def remember(import_, saved):
     """Keep the value fixes of this import for the next file. New objects exist by then, so they count too."""
     known = {(item['field'], item['value'], tuple(item.get('scope') or ())): item for item in saved.values}
     for fix in import_.fixes:
-        if fix['kind'] in ('value', 'add') and fix['value'] and not _says_nothing(fix):
+        if fix['kind'] in ('value', 'add') and fix['value'] and not fix.get('nested') and not _says_nothing(fix):
             known[(fix['field'], fix['value'], tuple(fix.get('scope') or ()))] = {
                 'field': fix['field'], 'value': fix['value'], 'scope': fix.get('scope') or [], 'to': fix['to'],
             }

@@ -222,7 +222,7 @@ class Runner:
     def _create_missing(self, active):
         """Save the new objects of this import. A new prefix can belong to a new site, so prefixes come last."""
         wanted = prefixes.used_by(self.fixes.prefixes, active) if self.save else self.fixes.prefixes
-        additions.create(self.import_.fixes, self.request, built=active if self.save else None,
+        additions.create(self.import_.fixes, self.request, self.type, built=active if self.save else None,
                          sites={fix['site'] for fix in wanted}, added=self.added)
         for fix, error in prefixes.create(wanted, self.user, self.masks):
             # The addresses must not be imported as if their prefix existed.
@@ -317,7 +317,7 @@ class Runner:
                  self._is_skipped(data.row),
                  [self.groups.key(problem) for problem in data.problems],
                  # Another new object matters only to the rows that use it.
-                 [fix['id'] for fix in additions.used_by(self.fixes.additions, [data])]]
+                 [fix['id'] for fix in additions.used_by(self.fixes.additions, self.type, [data])]]
         return hashlib.sha256(json.dumps(parts, sort_keys=True).encode()).hexdigest()
 
     @staticmethod
@@ -804,7 +804,7 @@ class Runner:
             if info.kind == 'objects':
                 item = str((error.params or {}).get('value', value))
                 return Problem('missing', name, item, details={'current': item})
-            if info.kind == 'object' and values.split_remark(info, original) and name not in data.kept:
+            if info.kind == 'object' and name not in data.kept | data.edited and values.split_remark(info, original):
                 return remark_problem(name, original)
             scope = data.scopes.get(name, ())
             # A fix may already have changed the value; then the changed one is what does not exist.
