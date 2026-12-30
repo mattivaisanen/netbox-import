@@ -1,0 +1,3 @@
+{% load i18n %}
+{% comment %}Edit, for a prefix that was added in this import. Its form opens in the panel below the entry.{% endcomment %}
+{% if item.kind == 'prefix' and can_edit_prefix %}<a class="btn btn-sm btn-ghost-primary" aria-label="{% blocktrans with name=item.prefix %}Edit prefix {{ name }}{% endblocktrans %}" href="{% url 'plugins:netbox_import:import_prefix' pk=import.pk %}?fix={{ item.id }}" hx-get="{% url 'plugins:netbox_import:import_prefix' pk=import.pk %}?fix={{ item.id }}" hx-target="#panel-{{ panel }}">{% trans "Edit" %}</a>{% endif %}

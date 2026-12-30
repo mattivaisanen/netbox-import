@@ -36,7 +36,7 @@ def can_add(user):
 def missing(built, masks):
     """
     The networks of the addresses that are in no prefix: [{'key', 'prefix',
-    'vrf', 'count', 'site'}], most addresses first. The size of a network is the
+    'vrf', 'count', 'site', 'masks', 'replace'}], most addresses first. The size of a network is the
     mask in the file or, for addresses without one, the usual size.
     """
     found = {}
@@ -44,25 +44,29 @@ def missing(built, masks):
         vrf = masks.vrf(data.vrf)
         if data.vrf and vrf is None:
             continue  # the row has a problem with its VRF, which comes first
-        for network, _given in data.addresses:
+        for network, given in data.addresses:
             if masks.prefix_of(network.ip, vrf) is None:
-                found.setdefault((data.vrf, network.ip), (network, data.record.get('site', '')))
+                found.setdefault((data.vrf, network.ip), (network, data.record.get('site', ''), given))
     known = {}  # {VRF: networks with a mask}
-    for (vrf, _address), (network, _site) in found.items():
+    for (vrf, _address), (network, _site, _given) in found.items():
         if not _is_single(network):
             known.setdefault(vrf, set()).add(network.cidr)
     known = {vrf: sorted(networks, key=lambda item: -item.prefixlen) for vrf, networks in known.items()}
-    counts, sites = Counter(), {}
-    for (vrf, address), (network, site) in found.items():
+    counts, sites, lengths = Counter(), {}, {}
+    for (vrf, address), (network, site, given) in found.items():
         # Other rows can say how large the network of an address without a mask is.
         key = vrf, network.cidr if not _is_single(network) else next(
             (item for item in known.get(vrf, ()) if address in item), nearby(address))
         counts[key] += 1
         sites.setdefault(key, set()).add(site)
+        lengths.setdefault(key, set()).update([network.prefixlen] if given else [])
     return [{
         'key': _key(vrf, network), 'prefix': str(network), 'vrf': vrf, 'count': count,
         # Only a site that all rows agree on is suggested.
         'site': next(iter(sites[vrf, network])) if len(sites[vrf, network]) == 1 else '',
+        'masks': sorted(lengths[vrf, network]),
+        # An address with /32 can be right within a larger prefix, for example on a loopback interface.
+        'replace': bool(lengths[vrf, network] - {128 if network.version == 6 else 32}),
     } for (vrf, network), count in counts.most_common(MAX_NETWORKS)]
 
 
@@ -79,8 +83,16 @@ def still_missing(import_):
     planned = [fix for fix in import_.fixes if fix['kind'] == 'prefix']
     solved = set() if import_.is_checked else {fix['key'] for fix in planned}
     return [item for item in import_.check_result.get('networks', []) if item['key'] not in solved and not any(
-        fix['vrf'] == item['vrf'] and netaddr.IPNetwork(item['prefix']) in netaddr.IPNetwork(fix['prefix'])
-        for fix in planned)]
+        is_inside(item, fix) for fix in planned)]
+
+
+def is_inside(fix, other):
+    """Whether the prefix of this fix is within that of the other."""
+    return fix['vrf'] == other['vrf'] and netaddr.IPNetwork(fix['prefix']) in netaddr.IPNetwork(other['prefix'])
+
+
+def listed_masks(lengths):
+    return ', '.join(f'/{length}' for length in lengths)
 
 
 # Adding them
@@ -124,6 +136,13 @@ def rows_of(fix, built):
     network = netaddr.IPNetwork(fix['prefix'])
     return [data for data in built if data.vrf == fix['vrf'] and any(
         address.ip in network for address, _given in data.addresses)]
+
+
+def masks_in_file(fix, built):
+    """The lengths of the masks that the file has for the addresses in this prefix."""
+    network = netaddr.IPNetwork(fix['prefix'])
+    return sorted({address.prefixlen for data in rows_of(fix, built) for address, given in data.addresses
+                   if given and address.ip in network})
 
 
 def used_by(fixes, built):

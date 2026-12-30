@@ -167,11 +167,17 @@ class PrefixView(StepMixin, View):
 
     def get(self, request, pk):
         import_ = self.get_import(request, pk)
-        return self.render(request, import_, find_network(request, import_, request.GET.get('key', '')))
+        network, fix = find_network(request, import_, request.GET)
+        # What was entered in the list goes along.
+        entered = request.GET.get(f'prefix-{network["key"]}')
+        if fix is None and entered is not None:
+            network.update(prefix=entered.strip(), replace=f'replace-{network["key"]}' in request.GET)
+        return self.render(request, import_, network)
 
     def render(self, request, import_, network, data=None, errors=()):
         """data: what was entered before, if it could not be saved."""
-        data = data or {'prefix': network['prefix'], 'site': network['site'], 'vlan': ''}
+        data = data or {'vlan': '', **{name: network.get(name) for name in ('prefix', 'site', 'replace')},
+                        **({'vlan': network['vlan']} if network.get('vlan') else {})}
         site = get_type('dcim.device').fields['site']
         vlans, vlan_help = vlan_options(request.user), ''
         if get_type(import_.model._meta.label_lower).has_management and import_.options.get('mgmt_name') != 'fixed':
@@ -192,14 +198,22 @@ class PrefixView(StepMixin, View):
         template = 'netbox_import/inc/prefix.html' if request.htmx else 'netbox_import/panel.html'
         return render(request, template, {
             'import': import_, 'network': network, 'inputs': fields, 'errors': errors, 'is_prefix': True,
-            'group': {'title': _('Add Prefix')}, 'steps': steps(import_, 3), 'subtitle': subtitle(import_)})
+            'masks': prefixes.listed_masks(network.get('masks') or ()), 'replace': data['replace'],
+            'group': {'title': _('Edit Prefix') if network.get('fix') else _('Add Prefix')},
+            'steps': steps(import_, 3), 'subtitle': subtitle(import_)})
 
 
-def find_network(request, import_, key):
-    """A network of the last check that has no prefix."""
-    for network in prefixes.still_missing(import_) if prefixes.can_add(request.user) else ():
-        if network['key'] == key:
-            return network
+def find_network(request, import_, params):
+    """(network, None) for a network of the last check that has no prefix, or (values, fix) of an added prefix."""
+    if not prefixes.can_add(request.user):
+        raise Http404
+    if name := params.get('fix'):
+        for fix in () if import_.has_written else import_.fixes:
+            if fix['id'] == name and fix['kind'] == 'prefix':
+                return {**fix, 'fix': name}, fix
+    for network in prefixes.still_missing(import_):
+        if not name and network['key'] == params.get('key'):
+            return network, None
     raise Http404
 
 
@@ -634,48 +648,88 @@ class FixView(StepMixin, View):
             rows=import_.check_result.get('notes', {}).get(SINGLE_HOST, 0), ipv4=length)]
 
     def fix_prefix(self, request, import_):
-        """Add the prefix that was entered in the form."""
-        network = find_network(request, import_, request.POST.get('key', ''))
-        data = {name: request.POST.get(name, '').strip() for name in ('prefix', 'site', 'vlan')}
-        masks = Masks(request.user)
+        """Add the prefix that was entered in the form, or change one that was added in this import."""
+        network, old = find_network(request, import_, request.POST)
+        data = {name: request.POST.get(name, '').strip() for name in ('prefix', 'site', 'vlan', 'replace')}
+        others = [fix for fix in import_.fixes if old is None or fix['id'] != old['id']]
         try:
-            fix = self._new_prefix(network, str(prefixes.read(data['prefix'])), data['site'],
+            rows = RowValues(import_, request.user, with_prefixes=False).build_all()
+            fix = self._new_prefix(network, data['prefix'], data['site'], bool(data['replace']), rows,
                                    self._vlan(request.user, data['vlan'], data['site']))
-            rows = RowValues(import_, request.user).build_all()
-            prefixes.validate(import_.fixes, fix, request.user, rows)
-            if failed := prefixes.try_out(import_.fixes, [fix], request, masks):
+            prefixes.validate(others, fix, request.user, rows)
+            if failed := prefixes.try_out(others, [fix], request, Masks(request.user)):
                 raise ValidationError(failed[0][1])
         except ValidationError as exc:
             return PrefixView().render(request, import_, network, data, exc.messages)
-        fix['rows'] = len(prefixes.rows_of(fix, rows))
-        import_.fixes = [*import_.fixes, fix]
+        if old is None:
+            import_.fixes = [*import_.fixes, fix]
+        else:
+            # It keeps its place in the list, also among those that were added with one click.
+            import_.fixes = [{**other, **fix, 'id': other['id']} if other['id'] == old['id'] else other
+                             for other in import_.fixes]
 
     def fix_prefixes(self, request, import_):
-        """Add the prefixes that were left selected in the list, as the list shows them."""
+        """Add the selected prefixes of the list, with the sizes entered there. All of them, or none if one is wrong."""
         if not prefixes.can_add(request.user):
             raise Http404
         wanted = set(request.POST.getlist('use'))
-        made = [self._new_prefix(network, network['prefix'], network['site'])
-                for network in prefixes.still_missing(import_) if network['key'] in wanted]
-        if not made:
+        networks = prefixes.still_missing(import_)
+        for network in networks:
+            network['is_selected'] = network['key'] in wanted
+            if network['is_selected']:
+                network['value'] = request.POST.get(f'prefix-{network["key"]}', network['prefix']).strip()
+                network['replace'] = f'replace-{network["key"]}' in request.POST
+        if not any(network['is_selected'] for network in networks):
             messages.error(request, _('Select at least one prefix.'))
             return redirect('plugins:netbox_import:import_check', pk=import_.pk)
-        if failed := prefixes.try_out(import_.fixes, made, request, Masks(request.user)):
-            messages.warning(request, ngettext(
-                '{count} prefix cannot be added: {error}', '{count} prefixes cannot be added. The first error: {error}',
-                len(failed)).format(count=len(failed), error=failed[0][1][:300]))
-            wrong = {fix['id'] for fix, _error in failed}
-            made = [fix for fix in made if fix['id'] not in wrong]
-        if len(made) > 1:
-            self._bundle(made, _('{count} prefixes will be added').format(count=len(made)))
-        import_.fixes = [*import_.fixes, *made]
+        rows = RowValues(import_, request.user, with_prefixes=False).build_all()
+        made = {}  # {(VRF, prefix): (network, fix)}
+        # Those that were changed come first. What a larger one covers now is not needed any more.
+        for network in sorted(networks, key=lambda item: item.get('value') == item['prefix']):
+            if not network['is_selected']:
+                continue
+            try:
+                fix = self._new_prefix(network, network['value'], network['site'], network['replace'], rows)
+                if network['value'] == network['prefix'] and any(
+                        prefixes.is_inside(fix, other) for _network, other in made.values()):
+                    continue
+                if (fix['vrf'], fix['prefix']) in made:
+                    continue
+                prefixes.validate(import_.fixes, fix, request.user, rows)
+                made[fix['vrf'], fix['prefix']] = network, fix
+            except ValidationError as exc:
+                network['error'] = ' '.join(exc.messages)
+        new = [fix for _network, fix in made.values()]
+        errors = {fix['id']: error for fix, error in prefixes.try_out(
+            import_.fixes, new, request, Masks(request.user))}
+        for network, fix in made.values():
+            if fix['id'] in errors:
+                network['error'] = errors[fix['id']]
+        if any(network.get('error') for network in networks):
+            return render(request, 'netbox_import/panel.html', {
+                'import': import_, 'networks': networks, 'is_networks': True,
+                'has_masks': any(item.get('masks') for item in networks),
+                'address_count': sum(item['count'] for item in networks), 'group': {'title': _('Add Prefixes')},
+                'steps': steps(import_, 3), 'subtitle': subtitle(import_)})
+        if len(new) > 1:
+            self._bundle(new, _('{count} prefixes will be added').format(count=len(new)))
+        import_.fixes = [*import_.fixes, *new]
 
     @staticmethod
-    def _new_prefix(network, prefix, site, vlan=None):
+    def _new_prefix(network, text, site, replace, rows, vlan=None):
+        """The fix for a prefix that was entered. Raises ValidationError. rows: without prefixes of this import."""
+        prefix = prefixes.read(text)
+        fix = fixes.make('prefix', key=network['key'], prefix=str(prefix), vrf=network['vrf'], site=site,
+                         vlan=vlan.pk if vlan else None, replace=replace)
+        fix['rows'] = len(prefixes.rows_of(fix, rows))
+        fix['masks'] = prefixes.masks_in_file(fix, rows)
         details = ', '.join(filter(None, [network['vrf'], site, str(vlan or '')]))
-        text = _('Prefix {prefix} will be added').format(prefix=prefix) + (f' ({details})' if details else '')
-        return fixes.make('prefix', key=network['key'], text=text, rows=network['count'], prefix=prefix,
-                          vrf=network['vrf'], site=site, vlan=vlan.pk if vlan else None)
+        fix['text'] = _('Prefix {prefix} will be added').format(prefix=prefix) + (f' ({details})' if details else '')
+        if others := [length for length in fix['masks'] if length != prefix.prefixlen]:
+            fix['text'] += '. ' + (_('Its mask replaces {masks} in the file') if replace else
+                                   _('Addresses with {masks} in the file keep their mask')).format(
+                                       masks=prefixes.listed_masks(others))
+        return fix
 
     @staticmethod
     def _vlan(user, text, site):
@@ -749,11 +803,13 @@ def type_group(import_, row):
 class RowValues:
     """The values that rows have now, with all fixes, for Edit Row and Edit Rows."""
 
-    def __init__(self, import_, user):
+    def __init__(self, import_, user, with_prefixes=True):
+        """with_prefixes: use the prefixes that are added in this import."""
         self.import_ = import_
         self.type = get_type(import_.model._meta.label_lower, user)
         found = fixes.Fixes(import_.fixes)
-        self.builder = RowBuilder(import_, self.type, found, Masks(user, fixed=found.masks, planned=found.prefixes))
+        self.builder = RowBuilder(import_, self.type, found, Masks(
+            user, fixed=found.masks, planned=found.prefixes if with_prefixes else ()))
 
     def build_all(self):
         """The data of every row that is not skipped."""
