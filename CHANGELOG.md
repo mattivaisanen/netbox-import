@@ -1,5 +1,28 @@
 # Changelog
 
+## Unreleased
+
+New:
+
+- With netbox-change-approval, the result page and Check Rows say when rows were rejected,
+  by whom and why. Rejected rows cannot be sent again.
+- Rows that were sent back for changes can be corrected with **Revise Rows**. Importing them
+  sends a new request, which replaces the one that was sent back. Withdrawn rows can be
+  corrected too.
+- **Show Requests** on the result page opens the change requests of the import.
+
+Changed:
+
+- The result page has a separate count for objects that are waiting for approval.
+- **Undo Import** is shown when none of the changes are waiting for approval.
+
+Fixed:
+
+- Rows that are waiting for approval are no longer counted as imported.
+- Rejected rows are no longer described as rows with problems, and objects that were removed
+  by a rejection are no longer listed as added.
+- An import can be undone when some of its rows were rejected.
+
 ## 0.11.0 (2026-12-30)
 
 New:

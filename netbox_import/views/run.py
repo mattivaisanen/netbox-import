@@ -6,7 +6,8 @@ from django.urls import reverse
 from django.utils.translation import gettext as _
 from django.views.generic import View
 
-from .. import jobs
+from .. import approvals, jobs
+from ..access import error_text
 from ..choices import ImportStatusChoices, RowStateChoices
 from ..models import Import
 from ..progress import get_progress
@@ -26,6 +27,23 @@ class RunView(StepMixin, View):
         if jobs.start(import_, jobs.IMPORT, request) or not import_.error:
             return redirect(import_)
         messages.error(request, import_.error)
+        return redirect('plugins:netbox_import:import_check', pk=pk)
+
+
+class ReopenView(StepMixin, View):
+    """Correct the rows that were sent back for changes or withdrawn, to send them for approval again."""
+
+    def post(self, request, pk):
+        import_ = self.get_import(request, pk)
+        approvals.follow(import_)  # the decision may be newer than the page
+        if request.POST.get('rows') == 'returned':
+            try:
+                approvals.revise(import_, request.user)
+            except Exception as exc:  # the approval plugin refuses, for example when another object uses a new site
+                messages.error(request, error_text(exc))
+                return redirect(import_)
+        elif request.POST.get('rows') == 'withdrawn':
+            approvals.reopen_withdrawn(import_)
         return redirect('plugins:netbox_import:import_check', pk=pk)
 
 

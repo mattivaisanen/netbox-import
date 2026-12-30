@@ -13,21 +13,47 @@
 {% if object.error %}<div class="alert alert-danger" role="alert"><strong>{% trans "The last action failed." %}</strong> {{ object.error }}</div>{% endif %}
 
 {% if object.has_written %}
-  <div class="alert alert-success d-flex gap-2" role="status">
-    <i class="mdi mdi-check-circle fs-2" aria-hidden="true"></i>
-    <div><strong>{% blocktrans count counter=done %}{{ counter }} row imported.{% plural %}{{ counter }} rows imported.{% endblocktrans %}</strong>
+  {% if imported %}
+    <div class="alert alert-success d-flex gap-2" role="status">
+      <i class="mdi mdi-check-circle fs-2" aria-hidden="true"></i>
+      <div><strong>{% blocktrans count counter=imported %}{{ counter }} row imported.{% plural %}{{ counter }} rows imported.{% endblocktrans %}</strong></div>
+    </div>
+  {% endif %}
+  {% if waiting %}
+    <div class="alert alert-warning d-flex flex-wrap justify-content-between align-items-center gap-2" role="status">
+      <div class="d-flex gap-2 nbi-grow"><i class="mdi mdi-account-clock-outline fs-2" aria-hidden="true"></i><div><strong>{% blocktrans count counter=waiting %}{{ counter }} row is waiting for approval.{% plural %}{{ counter }} rows are waiting for approval.{% endblocktrans %}</strong> {% trans "New objects are marked as pending in NetBox. Changes to existing objects are applied after they are approved." %}</div></div>
+      {% if request_list %}<a class="btn btn-outline-primary" href="{{ request_list }}">{% trans "Show Requests" %}</a>{% endif %}
+    </div>
+  {% endif %}
+  {% if returned %}
+    <div class="alert alert-warning d-flex flex-wrap justify-content-between align-items-center gap-2" role="status">
+      <div class="d-flex gap-2 nbi-grow"><i class="mdi mdi-undo-variant fs-2" aria-hidden="true"></i><div><strong>{% blocktrans count counter=returned %}{{ counter }} row was sent back for changes.{% plural %}{{ counter }} rows were sent back for changes.{% endblocktrans %}</strong> {% if can_revise %}{% trans "Revise the rows to send a new request. It replaces the one that was sent back." %}{% endif %}
+        {% include 'netbox_import/inc/decisions.html' with items=decisions.returned is_returned=True %}</div></div>
+      <div class="btn-list">
+        {% if request_list %}<a class="btn btn-outline-primary" href="{{ request_list }}">{% trans "Show Requests" %}</a>{% endif %}
+        {% if can_revise %}
+          <form method="post" action="{% url 'plugins:netbox_import:import_reopen' pk=object.pk %}" data-nbi-once>{% csrf_token %}
+            <button type="submit" name="rows" value="returned" class="btn btn-primary">{% trans "Revise Rows" %}</button>
+          </form>
+        {% endif %}
+      </div>
+    </div>
+  {% endif %}
+  {% include 'netbox_import/inc/declined.html' with import=object %}
+  {% if problems or open_rows %}
+    <div class="alert alert-warning d-flex flex-wrap justify-content-between align-items-center gap-2" role="status">
+      <div class="d-flex gap-2 nbi-grow"><i class="mdi mdi-alert fs-2" aria-hidden="true"></i><div>
+        {% if problems %}<strong>{% blocktrans count counter=problems %}{{ counter }} row has problems and was not imported.{% plural %}{{ counter }} rows have problems and were not imported.{% endblocktrans %}</strong>{% endif %}
+        {% if open_rows %}<strong>{% blocktrans count counter=open_rows %}{{ counter }} row is not imported yet.{% plural %}{{ counter }} rows are not imported yet.{% endblocktrans %}</strong>{% endif %}
+        {% trans "You can continue now, or later from the Imports page." %}</div></div>
+      {% if may_work %}<a class="btn btn-primary" href="{% url 'plugins:netbox_import:import_check' pk=object.pk %}">{% if problems %}{% trans "Fix Remaining Rows" %}{% else %}{% trans "Check Remaining Rows" %}{% endif %}</a>{% endif %}
+    </div>
+  {% endif %}
+  {% if same or skipped %}
+    <p class="text-secondary">
       {% if same %}{% blocktrans count counter=same %}{{ counter }} row already matched NetBox.{% plural %}{{ counter }} rows already matched NetBox.{% endblocktrans %}{% endif %}
       {% if skipped %}{% blocktrans count counter=skipped %}{{ counter }} row was skipped.{% plural %}{{ counter }} rows were skipped.{% endblocktrans %}{% endif %}
-    </div>
-  </div>
-  {% if waiting %}
-    <div class="alert alert-warning d-flex gap-2" role="status"><i class="mdi mdi-account-clock-outline fs-2" aria-hidden="true"></i><div><strong>{% blocktrans count counter=waiting %}{{ counter }} row is waiting for approval.{% plural %}{{ counter }} rows are waiting for approval.{% endblocktrans %}</strong> {% trans "The changes are applied after they are approved." %}</div></div>
-  {% endif %}
-  {% if left %}
-    <div class="alert alert-warning d-flex flex-wrap justify-content-between align-items-center gap-2" role="status">
-      <div class="d-flex gap-2 nbi-grow"><i class="mdi mdi-alert fs-2" aria-hidden="true"></i><div><strong>{% blocktrans count counter=left %}{{ counter }} row has problems and was not imported.{% plural %}{{ counter }} rows have problems and were not imported.{% endblocktrans %}</strong> {% trans "You can correct them now, or later from the Imports page." %}</div></div>
-      {% if may_work %}<a class="btn btn-primary" href="{% url 'plugins:netbox_import:import_check' pk=object.pk %}">{% trans "Fix Remaining Rows" %}</a>{% endif %}
-    </div>
+    </p>
   {% endif %}
 {% elif object.status == 'undone' %}
   <div class="alert alert-info d-flex flex-wrap justify-content-between align-items-center gap-2" role="status">
@@ -69,13 +95,13 @@
       <h2 class="card-header">{% trans "What Changed In NetBox" %}</h2>
       <div class="table-responsive">
         <table class="table table-hover object-list">
-          <thead><tr><th scope="col">{% trans "Type" %}</th><th scope="col">{% trans "Added" %}</th><th scope="col">{% trans "Changed" %}</th><th scope="col"><span class="visually-hidden">{% trans "Actions" %}</span></th></tr></thead>
+          <thead><tr><th scope="col">{% trans "Type" %}</th><th scope="col">{% trans "Added" %}</th><th scope="col">{% trans "Changed" %}</th>{% if has_waiting_objects %}<th scope="col">{% trans "Waiting" %}</th>{% endif %}<th scope="col"><span class="visually-hidden">{% trans "Actions" %}</span></th></tr></thead>
           <tbody>
             {% for item in summary %}
-              <tr><td>{{ item.name }}</td><td>{{ item.added }}</td><td>{{ item.changed }}</td>
-                <td class="text-end"><a href="{% if item.list %}{{ item.list }}{% else %}{% url 'core:objectchange_list' %}?changed_object_type_id={{ item.type.pk }}{% for request_id in requests %}&amp;request_id={{ request_id }}{% endfor %}{% endif %}">{% trans "Show" %}<span class="visually-hidden"> {{ item.name }}</span></a></td></tr>
+              <tr><td>{{ item.name }}</td><td>{{ item.added }}</td><td>{{ item.changed }}</td>{% if has_waiting_objects %}<td>{{ item.waiting }}</td>{% endif %}
+                <td class="text-end"><a href="{% if not item.is_logged and request_list %}{{ request_list }}&amp;content_type={{ item.type.app_label }}.{{ item.type.model }}{% elif item.list %}{{ item.list }}{% else %}{% url 'core:objectchange_list' %}?changed_object_type_id={{ item.type.pk }}{% for request_id in requests %}&amp;request_id={{ request_id }}{% endfor %}{% endif %}">{% trans "Show" %}<span class="visually-hidden"> {{ item.name }}</span></a></td></tr>
             {% empty %}
-              <tr><td colspan="4" class="text-secondary">{% if object.has_written and not may_view_log %}{% trans "You do not have permission to view the change log." %}{% else %}{% trans "None" %}{% endif %}</td></tr>
+              <tr><td colspan="5" class="text-secondary">{% if object.has_written and not may_view_log %}{% trans "You do not have permission to view the change log." %}{% else %}{% trans "None" %}{% endif %}</td></tr>
             {% endfor %}
           </tbody>
         </table>
@@ -88,21 +114,23 @@
       <table class="table table-hover attr-table mb-0">
         <tr><th scope="row">{% trans "Status" %}</th><td>{% badge object.get_status_display bg_color=object.get_status_color %}</td></tr>
         <tr><th scope="row">{% trans "File" %}</th><td class="text-break">{{ object.name }}</td></tr>
-        <tr><th scope="row">{% trans "Imported by" %}</th><td>{{ object.user|placeholder }}</td></tr>
+        <tr><th scope="row">{% trans "User" %}</th><td>{{ object.user|placeholder }}</td></tr>
         <tr><th scope="row">{% trans "Time" %}</th><td>{{ object.imported|isodatetime:"minutes"|placeholder }}</td></tr>
         <tr><th scope="row">{% trans "Change log" %}</th><td>{% if entry_count %}<a href="{% url 'core:objectchange_list' %}?{% for request_id in requests %}{% if not forloop.first %}&amp;{% endif %}request_id={{ request_id }}{% endfor %}">{% blocktrans count counter=entry_count %}{{ counter }} entry{% plural %}{{ counter }} entries{% endblocktrans %}</a>{% else %}—{% endif %}</td></tr>
       </table>
     </div>
   </div>
 </div>
-{% if object.has_written and may_work %}
+{% if can_undo and must_wait %}
+  <p class="text-secondary">{% trans "The import can be undone when none of its changes are waiting for approval." %}</p>
+{% elif can_undo %}
   <button type="button" class="btn btn-outline-danger" data-bs-toggle="modal" data-bs-target="#nbi-undo"><i class="mdi mdi-undo me-1" aria-hidden="true"></i>{% trans "Undo Import" %}</button>
 {% endif %}
 {% endblock %}
 
 {% block modals %}
 {% include 'inc/htmx_modal.html' %}
-{% if object.has_written and may_work %}
+{% if can_undo and not must_wait %}
 <div class="modal fade" id="nbi-undo" tabindex="-1" aria-labelledby="nbi-undo-title" aria-hidden="true">
   <div class="modal-dialog"><form class="modal-content" method="post" action="{% url 'plugins:netbox_import:import_undo' pk=object.pk %}" data-nbi-once>
     {% csrf_token %}

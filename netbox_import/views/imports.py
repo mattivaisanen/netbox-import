@@ -1,24 +1,20 @@
 """The list of imports, and step 4: the result."""
-from django.contrib.contenttypes.models import ContentType
 from django.db.models import Count, Q, Subquery
 from django.shortcuts import redirect
-from django.urls import reverse
-from django.utils.http import urlencode
 
-from core.choices import ObjectChangeActionChoices
 from netbox.object_actions import BulkDelete, DeleteObject
 from netbox.views import generic
-from utilities.views import get_viewname, register_model_view
+from utilities.views import register_model_view
 
-from .. import approvals, filtersets, forms, jobs, tables, undo
+from .. import approvals, filtersets, forms, jobs, outcome, tables, undo
 from ..choices import ImportStatusChoices, RowStateChoices
-from ..models import Import
+from ..models import Import, ImportRow
 from .shared import is_owner, steps
 
 
 def with_counts(queryset):
     return queryset.annotate(
-        row_total=Count('rows'), done_count=Count('rows', filter=Q(rows__state__in=RowStateChoices.DONE)))
+        row_total=Count('rows'), done_count=Count('rows', filter=Q(rows__state=RowStateChoices.IMPORTED)))
 
 
 @register_model_view(Import, 'list', path='', detail=False)
@@ -33,7 +29,8 @@ class ImportListView(generic.ObjectListView):
     actions = (BulkDelete,)
 
     def get(self, request):
-        waiting = Import.objects.filter(status=ImportStatusChoices.WAITING)
+        waiting = Import.objects.filter(
+            pk__in=ImportRow.objects.filter(state__in=RowStateChoices.UNDECIDED).values('parent')).defer('sheets')
         for import_ in waiting:
             approvals.follow(import_)
         return super().get(request)
@@ -63,40 +60,22 @@ class ImportView(generic.ObjectView):
         approvals.follow(instance)
         counts = dict(instance.rows.values_list('state').annotate(count=Count('pk')).order_by())
         entries = undo.changes_of(instance).restrict(request.user, 'view') if instance.has_written else None
-        changed = {}
-        if entries is not None:
-            Action = ObjectChangeActionChoices
-            created = set()
-            for kind, pk, action in entries.order_by('time').values_list(
-                    'changed_object_type', 'changed_object_id', 'action'):
-                item = changed.setdefault(kind, {'added': set(), 'changed': set()})
-                if action == Action.ACTION_CREATE:
-                    created.add((kind, pk))
-                    item['added'].add(pk)
-                elif (kind, pk) not in created:
-                    item['changed'].add(pk)
-        # An owner has no change log. Its list opens instead.
-        lists = {}
-        for obj, _data in undo.added_without_log(instance):
-            if type(obj).objects.restrict(request.user, 'view').filter(pk=obj.pk).exists():
-                kind = ContentType.objects.get_for_model(obj).pk
-                changed.setdefault(kind, {'added': set(), 'changed': set()})['added'].add(obj.pk)
-                lists[kind] = reverse(get_viewname(obj, 'list'))
-        types = {kind.pk: kind for kind in ContentType.objects.filter(pk__in=changed)}
-        summary = [{
-            'type': types[kind], 'name': tables.type_name(types[kind]), 'added': len(item['added']),
-            'changed': len(item['changed']),
-            'list': f'{lists[kind]}?{urlencode({"id": sorted(item["added"])}, doseq=True)}' if kind in lists else '',
-        } for kind, item in changed.items()]
-        # The type of the import first, then what came with it.
-        summary.sort(key=lambda item: (item['type'].pk != instance.object_type_id, -item['added'], item['name']))
-        done = sum(counts.get(state, 0) for state in RowStateChoices.DONE)
+        decisions = approvals.decisions(instance, request.user)
+        summary = outcome.summarize(instance, request.user, entries)
         return {
             'steps': steps(instance, 4), 'sheets': other_sheets(instance, request.user),
-            'summary': summary, 'done': done, 'may_work': self.may_work,
+            'summary': summary, 'may_work': self.may_work, 'imported': counts.get(RowStateChoices.IMPORTED, 0),
             'waiting': counts.get(RowStateChoices.WAITING, 0),
-            'left': sum(counts.get(state, 0) for state in (
-                RowStateChoices.PROBLEM, RowStateChoices.UNCHECKED, *RowStateChoices.READY)),
+            'returned': counts.get(RowStateChoices.RETURNED, 0), 'decisions': decisions,
+            'can_revise': self.may_work and approvals.can_revise(instance, request.user),
+            'rejected': counts.get(RowStateChoices.REJECTED, 0), 'withdrawn': counts.get(RowStateChoices.WITHDRAWN, 0),
+            'has_waiting_objects': any(item['waiting'] for item in summary),
+            'request_list': approvals.list_url(instance, request.user),
+            'problems': counts.get(RowStateChoices.PROBLEM, 0),
+            'open_rows': sum(counts.get(state, 0) for state in (RowStateChoices.UNCHECKED, *RowStateChoices.READY)),
+            # Undo is refused as long as something waits, and pointless when nothing was approved.
+            'must_wait': bool(approvals.open_batches([item['batch'] for item in instance.request_ids])),
+            'can_undo': self.may_work and undo.has_effect(instance),
             'skipped': counts.get(RowStateChoices.SKIPPED, 0), 'same': counts.get(RowStateChoices.SAME, 0),
             'entry_count': entries.count() if entries is not None else 0,
             'requests': undo.request_ids(instance), 'type_name': tables.type_name(instance.object_type),

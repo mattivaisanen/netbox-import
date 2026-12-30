@@ -443,7 +443,10 @@ class Runner:
                 old = self._write_lifecycle(data, instance)
                 self._preview(data, instance)
                 self._preview_lifecycle(data, old, is_new)
-                return STATES.WAITING if self.save else STATES.CHANGE
+                if self.save:
+                    data.row.requests = approvals.requests_since(self.batch_id, last_request)
+                    return STATES.WAITING
+                return STATES.CHANGE
             raise RowFailed(self._problems(data, form, record))
         for name in ADDED_TO:
             if is_new and not form.cleaned_data.get(name):
@@ -472,7 +475,10 @@ class Runner:
         if data.old_dns and (any(data.old_dns) or not is_new):
             data.row.preview['mgmt_dns']['old'] = ', '.join(filter(None, dict.fromkeys(data.old_dns)))[:200]
         if approvals.is_waiting(self.batch_id, last_request):
-            return STATES.WAITING if self.save else (STATES.NEW if is_new else STATES.CHANGE)
+            if self.save:
+                data.row.requests = approvals.requests_since(self.batch_id, last_request)
+                return STATES.WAITING
+            return STATES.NEW if is_new else STATES.CHANGE
         if self.save:
             return STATES.IMPORTED
         if is_new:
@@ -954,7 +960,8 @@ class Runner:
     # Storing the outcome
 
     def _store(self, rows):
-        ImportRow.objects.bulk_update(rows, ['state', 'checked', 'problems', 'preview', 'object_id'], batch_size=500)
+        ImportRow.objects.bulk_update(
+            rows, ['state', 'checked', 'problems', 'preview', 'object_id', 'requests'], batch_size=500)
         import_ = self.import_
         import_.check_result = {
             # Changes made in NetBox during a check may be too late for it. Those of an import are its own.
@@ -975,7 +982,8 @@ class Runner:
                 import_.request_ids = [*import_.request_ids, {
                     'request': str(self.request.id), 'batch': self.batch_id, 'unlogged': undo.unlogged(self.added)}]
                 import_.imported = timezone.now()
-                fields += ['request_ids', 'imported']
+                import_.review = []
+                fields += ['request_ids', 'imported', 'review']
             if saved := SavedMatch.objects.filter(pk=self.options.get('saved_match')).first():
                 fixes.remember(import_, saved)
         import_.status = status_of(import_)
@@ -1022,6 +1030,12 @@ def status_of(import_):
         return ImportStatusChoices.DRAFT
     if states & {STATES.PROBLEM, STATES.UNCHECKED, *STATES.READY}:
         return ImportStatusChoices.PARTIAL
+    if STATES.RETURNED in states:
+        return ImportStatusChoices.RETURNED
     if STATES.WAITING in states:
         return ImportStatusChoices.WAITING
+    if declined := states & {*STATES.DECLINED}:
+        if STATES.IMPORTED in states:
+            return ImportStatusChoices.PARTIAL
+        return ImportStatusChoices.REJECTED if STATES.REJECTED in declined else ImportStatusChoices.WITHDRAWN
     return ImportStatusChoices.IMPORTED

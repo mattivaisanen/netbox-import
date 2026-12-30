@@ -2,7 +2,7 @@
 {% load i18n helpers %}
 
 {% block title %}{% trans "Check Rows" %}{% endblock %}
-{% block intro %}{{ subtitle }}. {% if import.has_written %}{% trans "Rows that have already been imported are not changed." %}{% else %}{% trans "Nothing is saved to NetBox yet." %}{% endif %}{% endblock %}
+{% block intro %}{{ subtitle }}. {% if import.has_written %}{% if needs_approval %}{% trans "Rows that have already been imported or sent for approval are not changed." %}{% else %}{% trans "Rows that have already been imported are not changed." %}{% endif %}{% else %}{% trans "Nothing is saved to NetBox yet." %}{% endif %}{% endblock %}
 
 {% block content %}
 {# Loads the part below again after a change or a check. import.js then changes only what is different. #}
@@ -19,6 +19,12 @@
   </div>
 {% endif %}
 
+{% include 'netbox_import/inc/declined.html' with may_work=True %}
+{% if import.review %}
+  <div data-nbi-key="review" class="alert alert-info d-flex gap-2" role="status"><i class="mdi mdi-undo-variant fs-2" aria-hidden="true"></i><div><strong>{% trans "Rows were sent back for changes. Correct them, and import them to send a new request." %}</strong>
+    {% include 'netbox_import/inc/decisions.html' with items=import.review is_returned=True %}</div></div>
+{% endif %}
+
 {# Always one line, so that nothing moves when a check starts or ends. #}
 <div data-nbi-key="status" id="nbi-status" class="mb-3" role="status">
   <div data-nbi-checking{% if not is_waiting %} hidden{% endif %}><span class="spinner-border spinner-border-sm text-secondary me-2" aria-hidden="true"></span><span data-nbi-progress>{% trans "Checking the rows" %}</span></div>
@@ -26,6 +32,7 @@
     {% if not import.is_checked %}<i class="mdi mdi-alert text-danger me-1" aria-hidden="true"></i>{% trans "The rows are not checked." %}
     {% elif has_problems %}<i class="mdi mdi-information-outline text-secondary me-1" aria-hidden="true"></i>{% trans "The rows are checked again automatically after every change." %}
     {% elif ready %}<i class="mdi mdi-check-circle text-green me-1" aria-hidden="true"></i><strong>{% trans "All rows are ready to import." %}</strong>
+    {% elif not_approved %}<i class="mdi mdi-information-outline text-secondary me-1" aria-hidden="true"></i>{% trans "There is nothing to import now." %}
     {% elif not left %}<i class="mdi mdi-information-outline text-secondary me-1" aria-hidden="true"></i>{% trans "There is nothing to import. All rows already match NetBox or are skipped." %}{% endif %}
     {% if checked %}<span class="text-secondary">{% blocktrans with time=checked|isodatetime:"minutes" %}Last check: {{ time }}{% endblocktrans %}</span>{% endif %}
   </div>

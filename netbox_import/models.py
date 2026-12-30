@@ -57,6 +57,8 @@ class Import(models.Model):
     job = models.ForeignKey(
         to='core.Job', on_delete=models.SET_NULL, related_name='+', null=True, blank=True,
     )
+    #: Why rows were sent back for changes: [{'by', 'comment'}]. Shown until they are imported again.
+    review = models.JSONField(default=list, blank=True)
     error = models.TextField(verbose_name=_('error'), blank=True)
 
     objects = RestrictedQuerySet.as_manager()
@@ -121,6 +123,8 @@ class ImportRow(models.Model):
     preview = models.JSONField(default=dict, blank=True)
     #: The object this row became or changed, once imported.
     object_id = models.PositiveBigIntegerField(null=True, blank=True)
+    #: IDs of the change requests of this row, when its changes needed approval (see approvals.py).
+    requests = models.JSONField(default=list, blank=True)
 
     objects = RestrictedQuerySet.as_manager()
 

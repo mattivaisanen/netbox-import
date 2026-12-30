@@ -376,10 +376,23 @@ longer. You can leave the page and return to it from **Import > Imports**.
 
 ### With netbox-change-approval
 
-Changes that require approval are applied after they are approved. When all
-requests from the import have been approved or rejected, rejected rows can be
-imported again. This also applies to management addresses that could not be
-assigned before the device was approved.
+The result page shows each row according to its change request:
+
+| Request | Result page |
+| --- | --- |
+| Waiting | The row is waiting for approval. New objects are marked as pending in NetBox. Changes to existing objects are applied after they are approved |
+| Approved | The row is imported |
+| Sent back for changes | Shows who sent it back and why. Select **Revise Rows** to correct the row |
+| Rejected or expired | The row is not imported and cannot be sent again. Shows who rejected it and why |
+| Withdrawn | The row is not imported. Select **Correct Withdrawn Rows** to correct it |
+
+**Revise Rows** opens Check Rows with the comment of the approver. The request that
+was sent back is withdrawn, and importing the corrected rows sends a new one. Use
+this instead of **Revise and Resubmit** in the change request: that form contains
+only the device, without its management address or a site that is added with it.
+
+A management address that could not be assigned before the change to its device
+was approved can be imported after the approval.
 
 ## Saved Matches
 

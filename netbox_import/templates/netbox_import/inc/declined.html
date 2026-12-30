@@ -1,0 +1,17 @@
+{% load i18n %}{% comment %}The rows that were not approved. Needs import, rejected, withdrawn, decisions and may_work.{% endcomment %}
+{% if rejected %}
+  <div data-nbi-key="rejected" class="alert alert-danger d-flex flex-wrap justify-content-between align-items-center gap-2" role="status">
+    <div class="d-flex gap-2 nbi-grow"><i class="mdi mdi-close-circle-outline fs-2" aria-hidden="true"></i><div><strong>{% blocktrans count counter=rejected %}{{ counter }} row was rejected and not imported.{% plural %}{{ counter }} rows were rejected and not imported.{% endblocktrans %}</strong>
+      {% include 'netbox_import/inc/decisions.html' with items=decisions.rejected %}</div></div>
+  </div>
+{% endif %}
+{% if withdrawn %}
+  <div data-nbi-key="withdrawn" class="alert alert-info d-flex flex-wrap justify-content-between align-items-center gap-2" role="status">
+    <div class="d-flex gap-2 nbi-grow"><i class="mdi mdi-undo-variant fs-2" aria-hidden="true"></i><div><strong>{% blocktrans count counter=withdrawn %}{{ counter }} row was withdrawn and not imported.{% plural %}{{ counter }} rows were withdrawn and not imported.{% endblocktrans %}</strong></div></div>
+    {% if may_work %}
+      <form method="post" action="{% url 'plugins:netbox_import:import_reopen' pk=import.pk %}" data-nbi-once>{% csrf_token %}
+        <button type="submit" name="rows" value="withdrawn" class="btn btn-outline-primary">{% trans "Correct Withdrawn Rows" %}</button>
+      </form>
+    {% endif %}
+  </div>
+{% endif %}

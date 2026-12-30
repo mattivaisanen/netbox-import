@@ -1,0 +1,4 @@
+{% load i18n %}{% comment %}Who decided, and why. items: see approvals.decisions(). is_returned: sent back, not rejected.{% endcomment %}
+{% for item in items %}
+  <div class="text-break">{% if item.is_expired %}{% trans "The request expired because it was not decided in time." %}{% elif item.by %}{% if is_returned %}{% blocktrans with name=item.by %}Sent back by {{ name }}{% endblocktrans %}{% else %}{% blocktrans with name=item.by %}Rejected by {{ name }}{% endblocktrans %}{% endif %}{% if item.comment %}: <q>{{ item.comment }}</q>{% endif %}{% elif item.comment %}<q>{{ item.comment }}</q>{% endif %}</div>
+{% endfor %}

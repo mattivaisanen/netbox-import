@@ -89,7 +89,9 @@ class CheckView(StepMixin, View):
         for label, name, color in (
             (_('New'), 'new', 'secondary'), (_('Change'), 'change', 'secondary'), (_('No Change'), 'same', 'secondary'),
             (_('Problems'), 'problem', 'red'), (_('Skipped'), 'skipped', 'secondary'),
-            (_('Imported'), 'done', 'secondary'),
+            (_('Imported'), 'done', 'secondary'), (_('Waiting for Approval'), 'waiting', 'yellow'),
+            (_('Sent Back'), 'returned', 'yellow'), (_('Rejected'), 'rejected', 'red'),
+            (_('Withdrawn'), 'withdrawn', 'secondary'),
         ):
             # The filter changes the numbers, but not which tabs there are.
             if name in ('new', 'problem', state) or any(counts.get(value) for value in STATES[name]):
@@ -130,7 +132,9 @@ class CheckView(StepMixin, View):
             'new': new, 'change': change, 'ready': new + change,
             'left': counts.get(RowStateChoices.PROBLEM, 0) + counts.get(RowStateChoices.UNCHECKED, 0),
             'summary': describe_plan(import_type, new, change),
-            'needs_approval': approvals.is_active(),
+            'needs_approval': approvals.is_active(), 'decisions': approvals.decisions(import_, request.user),
+            'rejected': counts.get(RowStateChoices.REJECTED, 0), 'withdrawn': counts.get(RowStateChoices.WITHDRAWN, 0),
+            'not_approved': any(counts.get(value) for value in (*RowStateChoices.UNDECIDED, *RowStateChoices.DECLINED)),
         }
 
 

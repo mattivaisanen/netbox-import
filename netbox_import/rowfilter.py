@@ -17,7 +17,10 @@ BLANK = 'null'
 #: The tabs above the list: {name in the address: states}.
 STATES = {
     'new': [RowStateChoices.NEW], 'change': [RowStateChoices.CHANGE], 'same': [RowStateChoices.SAME],
-    'problem': [RowStateChoices.PROBLEM], 'skipped': [RowStateChoices.SKIPPED], 'done': RowStateChoices.DONE,
+    'problem': [RowStateChoices.PROBLEM], 'skipped': [RowStateChoices.SKIPPED], 'done': [RowStateChoices.IMPORTED],
+    'waiting': [RowStateChoices.WAITING], 'returned': [RowStateChoices.RETURNED],
+    'rejected': [RowStateChoices.REJECTED],
+    'withdrawn': [RowStateChoices.WITHDRAWN],
 }
 
 
