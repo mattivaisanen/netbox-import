@@ -48,7 +48,8 @@
           {% csrf_token %}
           <input type="hidden" name="id" value="{{ fix.id }}">
           <div class="nbi-grow text-break"><i class="mdi mdi-check-circle text-green me-1" aria-hidden="true"></i>{{ fix.text }}</div>
-          <button type="submit" name="action" value="undo" class="btn btn-sm btn-ghost-primary" aria-label="{% blocktrans with text=fix.text %}Undo: {{ text }}{% endblocktrans %}">{% trans "Undo" %}</button>
+          <div class="btn-list">{% include 'netbox_import/inc/edit_fix.html' with item=fix panel=fix.id %}
+          <button type="submit" name="action" value="undo" class="btn btn-sm btn-ghost-primary" aria-label="{% blocktrans with text=fix.text %}Undo: {{ text }}{% endblocktrans %}">{% trans "Undo" %}</button></div>
         </form>
         {% if fix.fixes %}
           <details class="ms-4">
@@ -58,12 +59,14 @@
               {% for item in fix.fixes %}
                 <div class="d-flex justify-content-between align-items-center gap-2">
                   <span class="text-break">{{ item.text }}</span>
-                  <button type="submit" name="id" value="{{ item.id }}" class="btn btn-sm btn-ghost-primary" aria-label="{% blocktrans with text=item.text %}Undo: {{ text }}{% endblocktrans %}">{% trans "Undo" %}</button>
+                  <div class="btn-list flex-nowrap">{% include 'netbox_import/inc/edit_fix.html' with panel=fix.id %}
+                  <button type="submit" name="id" value="{{ item.id }}" class="btn btn-sm btn-ghost-primary" aria-label="{% blocktrans with text=item.text %}Undo: {{ text }}{% endblocktrans %}">{% trans "Undo" %}</button></div>
                 </div>
               {% endfor %}
             </form>
           </details>
         {% endif %}
+        <div id="panel-{{ fix.id }}" data-nbi-panel></div>
       </div>
     {% endfor %}
   </div>

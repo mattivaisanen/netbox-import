@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.11.0 (2026-12-30)
+
+New:
+
+- The size of a missing prefix can be corrected in the list on Check Rows. The IP addresses
+  in the file can get the mask of the prefix instead of their own.
+- A prefix that was added on Check Rows can be edited until the first rows are imported.
+
 ## 0.10.0 (2026-12-30)
 
 New:

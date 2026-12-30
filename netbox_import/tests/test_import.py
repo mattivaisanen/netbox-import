@@ -611,6 +611,45 @@ class MissingPrefixTest(ImportTestCase):
         self.client.post(self.page('import_undo', import_))
         self.assertEqual([str(item) for item in Prefix.objects.all()], ['192.0.2.0/25'])
 
+    def test_correct_a_wrong_mask(self):
+        """A size that was corrected in the list or later also corrects the addresses."""
+        import_, _page = self.check(
+            self.row('sw-1', '198.51.100.9/26'), self.row('sw-2', '198.51.100.70/26'),
+            self.row('sw-3', '203.0.113.3/32'))
+        found = self.networks(import_)
+        first, second, host = (found[name]['key'] for name in ('198.51.100.0/26', '198.51.100.64/26', '203.0.113.0/24'))
+        # Nothing is saved when one of them is wrong, and what was entered stays.
+        page = self.fix(import_, 'prefixes', use=[first, host], **{
+            f'prefix-{first}': '198.51.100.0/24', f'replace-{first}': 'on', f'prefix-{host}': 'wrong'})
+        self.assertContains(page, 'value="198.51.100.0/24"')
+        self.assertContains(page, 'value="wrong"')
+        import_.refresh_from_db()
+        self.assertEqual(import_.fixes, [])
+
+        # The second network is within the corrected first one.
+        self.fix(import_, 'prefixes', use=[first, second, host], **{
+            f'prefix-{first}': '198.51.100.0/24', f'replace-{first}': 'on',
+            f'prefix-{second}': '198.51.100.64/26', f'replace-{second}': 'on', f'prefix-{host}': '203.0.113.0/24'})
+        import_.refresh_from_db()
+        self.assertEqual([fix['prefix'] for fix in import_.fixes], ['198.51.100.0/24', '203.0.113.0/24'])
+
+        def shown():
+            return [row.preview['mgmt_ip']['text'] for row in import_.rows.all()]
+        self.assertEqual(shown(), ['198.51.100.9/24', '198.51.100.70/24', '203.0.113.3/32'])
+
+        # Edit after it was added.
+        name = import_.fixes[0]['id']
+        form = self.client.get(self.page('import_prefix', import_), {'fix': name})
+        self.assertContains(form, 'instead of /26 in the file')
+        self.fix(import_, 'prefix', fix=name, prefix='198.51.100.0/25', replace='on')
+        self.assertEqual(shown(), ['198.51.100.9/25', '198.51.100.70/25', '203.0.113.3/32'])
+        self.fix(import_, 'prefix', fix=name, prefix='198.51.100.0/25')
+        self.assertEqual(shown()[0], '198.51.100.9/26')
+        self.fix(import_, 'prefix', fix=name, prefix='198.51.100.0/23', replace='on')
+        self.import_rows(import_)
+        self.assertEqual(str(Device.objects.get(name='sw-2').primary_ip4), '198.51.100.70/23')
+        self.assertTrue(Prefix.objects.filter(prefix='198.51.100.0/23').exists())
+
     def test_failed_prefix_holds_back_its_rows(self):
         import_, _page = self.check(self.row('sw-1', '192.0.2.10'), self.row('sw-2', '198.51.100.9'))
         network, = self.networks(import_).values()

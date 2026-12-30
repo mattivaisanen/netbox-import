@@ -288,9 +288,15 @@ When IP addresses are in no prefix, **Notes** on Check Rows lists their networks
 includes addresses that have a mask in the file. A prefix that is only a container does
 not count.
 
+- Correct the size in the list if it is wrong. Listed prefixes that are within a corrected
+  one are not added.
+- **Replace** gives the addresses the mask of the prefix instead of the one in the file. It
+  is not selected when the file has only `/32` or `/128`, which can be right.
 - **Add Selected Prefixes** adds the prefixes as they are listed.
-- **Edit** opens a form where you can change the prefix and the site, and select a VLAN.
-  With one network in the list, the button is called **Add Prefix**.
+- **Set Site And VLAN** opens a form with the site and the VLAN of the prefix.
+
+Added prefixes are listed under **Problems**. **Edit** changes one of them until the first
+rows are imported.
 
 The mask in the file gives the size of a prefix. Without a mask, `/24` is suggested, or
 `/64` for IPv6, so check the size before you add it. The site is suggested only when all

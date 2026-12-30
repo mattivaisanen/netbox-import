@@ -15,7 +15,7 @@ from ..fixes import Fixes
 from ..groups import describe
 from ..import_types import get_type
 from ..management_ip import ON_PRIMARY
-from ..masks import FROM_PREFIX, SINGLE_HOST
+from ..masks import FROM_PREFIX, REPLACED, SINGLE_HOST
 from ..rowdata import file_columns
 from ..rowfilter import STATES, RowFilter
 from ..runner import NO_ADDRESS, ONLY_NEW
@@ -96,7 +96,8 @@ class CheckView(StepMixin, View):
                 count = row_filter.count(name)
                 labels.append((label, name, count, color if count else 'secondary'))
         new, change = counts.get(RowStateChoices.NEW, 0), counts.get(RowStateChoices.CHANGE, 0)
-        networks = prefixes.still_missing(import_) if prefixes.can_add(request.user) else []
+        can_add_prefix = prefixes.can_add(request.user)
+        networks = prefixes.still_missing(import_) if can_add_prefix else []
         return {
             'import': import_, 'subtitle': subtitle(import_), 'steps': steps(import_, 3), 'type': import_type,
             'groups': groups, 'single_count': len(single), 'has_problems': bool(found),
@@ -110,7 +111,9 @@ class CheckView(StepMixin, View):
             'notes': describe_notes(import_, import_type),
             'is_waiting': not import_.error and (not import_.is_checked or import_.is_checking_again),
             'checked': datetime.fromtimestamp(result['time'], UTC) if 'time' in result else None,
-            'networks': networks, 'address_count': sum(item['count'] for item in networks),
+            'networks': networks, 'has_masks': any(item.get('masks') for item in networks),
+            'can_edit_prefix': can_add_prefix and not import_.has_written,
+            'address_count': sum(item['count'] for item in networks),
             'no_prefix': ', '.join(result.get('no_prefix', {})),
             'mask_count': result.get('notes', {}).get(SINGLE_HOST, 0), 'mask_lengths': range(8, 33),
             'tabs': labels, 'state': state, 'shown_problem': problem, 'page': page,
@@ -190,7 +193,7 @@ def shown_row(row, names, skipped, rules):
     bad = {item['field'] for item in row.problems}
     remarks = {
         FROM_PREFIX: _('Mask from prefix'), SINGLE_HOST: _('No matching prefix'),
-        'mask_set': _('Mask set manually'), 'exists': _('Exists in NetBox'),
+        REPLACED: _('Mask in the file replaced'), 'mask_set': _('Mask set manually'), 'exists': _('Exists in NetBox'),
         ONLY_NEW: _('Applies to new objects only'), NO_ADDRESS: _('Added to Comments'),
         ON_PRIMARY: _('Saved on the primary IP address'),
         approvals.LATER: _('Assigned after approval'),

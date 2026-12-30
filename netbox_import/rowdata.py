@@ -12,6 +12,7 @@ from django.utils.translation import gettext as _
 
 from . import cleanup, values
 from .import_types import SCOPES
+from .masks import REPLACED
 from .values import ValueProblem
 
 #: Longest description NetBox accepts.
@@ -51,7 +52,7 @@ class RowData:
     #: {field: short remark for the list of rows}
     notes: dict = dataclasses.field(default_factory=dict)
     problems: list = dataclasses.field(default_factory=list)
-    #: Management addresses: [(IPNetwork, mask was in the file)].
+    #: Management addresses: [(IPNetwork, mask was in the file or replaces that one)].
     addresses: list = dataclasses.field(default_factory=list)
     #: Lists of parts: {'interfaces': [{...}]}.
     parts: dict = dataclasses.field(default_factory=dict)
@@ -369,8 +370,8 @@ class RowBuilder:
         vrf = self.masks.vrf(data.vrf)
         found = []
         for address in addresses:
-            network, source = self.masks.with_mask(address, vrf)
-            found.append((network, source is None))
+            network, source = self.masks.with_mask(address, vrf, is_final=name in data.edited)
+            found.append((network, source in (None, REPLACED)))
             if source and name not in data.notes:
                 data.notes[name] = source
         data.addresses = found

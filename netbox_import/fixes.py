@@ -18,7 +18,8 @@ taken back alone. Fixes made with one click share a `bundle` and are listed as o
 - remark:  remarks in the wrong column. {field, values, how: comments, blank or keep}
 - rack_location: use the location that the rack has in NetBox. {}
 - lifecycle: the value for a device type that has several in the file. {field, type: [manufacturer, model], value}
-- prefix:  a missing prefix is created with the import. {prefix, vrf, site, vlan}: names, and the ID of the VLAN
+- prefix:  a missing prefix is created with the import. {prefix, vrf, site, vlan, masks, replace}: names,
+  the ID of the VLAN, the lengths of the masks in the file, and whether the mask of the prefix replaces them
 - mask:    the mask of addresses without one and without a prefix. {ipv4, ipv6}
 """
 import uuid

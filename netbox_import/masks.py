@@ -12,6 +12,7 @@ from ipam.models import VLAN, VRF, Prefix
 FROM_PREFIX = 'mask_prefix'
 FROM_FIX = 'mask_set'
 SINGLE_HOST = 'mask_host'
+REPLACED = 'mask_replaced'
 
 
 def nearby(address):
@@ -85,9 +86,26 @@ class Masks:
                 return found
         return None, None
 
-    def with_mask(self, address, vrf):
-        """(IPNetwork, where its mask came from). The second is None when the file had the mask."""
+    def replaces(self, address, vrf):
+        """The new prefix whose mask replaces the one that this address has in the file, or None."""
+        if not any(fix.get('replace') for fix in self.planned):
+            return None
+        prefix = self.prefix_of(address, vrf)
+        return prefix if any(
+            fix.get('replace') and self.vrf(fix['vrf']) == vrf and netaddr.IPNetwork(fix['prefix']) == prefix
+            for fix in self.planned) else None
+
+    def with_mask(self, address, vrf, is_final=False):
+        """
+        (IPNetwork, where its mask came from). The second is None when the mask of the file is used.
+        is_final: the mask was entered for this row, so nothing replaces it.
+        """
         if isinstance(address, netaddr.IPNetwork):
+            prefix = None if is_final else self.replaces(address.ip, vrf)
+            if prefix is not None and prefix.prefixlen != address.prefixlen:
+                network = netaddr.IPNetwork(address.ip)
+                network.prefixlen = prefix.prefixlen
+                return network, REPLACED
             return address, None
         single = 32 if address.version == 4 else 128
         length, source = self.fixed.get(address.version) or single, SINGLE_HOST

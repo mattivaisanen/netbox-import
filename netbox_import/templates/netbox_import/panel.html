@@ -4,5 +4,5 @@
 {% block title %}{{ group.title }}{% endblock %}
 
 {% block content %}
-<div class="card"><div class="card-body pt-0" data-nbi-page>{% if is_prefix %}{% include 'netbox_import/inc/prefix.html' %}{% elif is_other %}{% include 'netbox_import/inc/problem.html' %}{% else %}{% include 'netbox_import/inc/panel.html' %}{% endif %}</div></div>
+<div class="card"><div class="card-body pt-0" data-nbi-page>{% if is_networks %}{% include 'netbox_import/inc/networks.html' %}<a class="btn btn-outline-secondary mt-3" href="{% url 'plugins:netbox_import:import_check' pk=import.pk %}">{% trans "Cancel" %}</a>{% elif is_prefix %}{% include 'netbox_import/inc/prefix.html' %}{% elif is_other %}{% include 'netbox_import/inc/problem.html' %}{% else %}{% include 'netbox_import/inc/panel.html' %}{% endif %}</div></div>
 {% endblock %}
