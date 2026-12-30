@@ -22,6 +22,7 @@ Fixed:
 - Rejected rows are no longer described as rows with problems, and objects that were removed
   by a rejection are no longer listed as added.
 - An import can be undone when some of its rows were rejected.
+- Adding a config template on Check Rows caused a server error on NetBox 4.7.0 and 4.7.1.
 
 ## 0.12.0 (2026-12-30)
 

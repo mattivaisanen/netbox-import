@@ -51,7 +51,7 @@ from .known import Known
 from .management_ip import AddressTaken, ManagementWriter, taken_text
 from .models import Import, ImportRow, SavedMatch
 from .progress import set_progress
-from .rowdata import Problem, RowBuilder, add_slug, remark_problem, scope_of
+from .rowdata import Problem, RowBuilder, add_slug, remark_problem, scope_of, steady_clean
 from .taken import TakenNames
 
 #: Fields that stand for the same object under another attribute.
@@ -520,7 +520,7 @@ class Runner:
         if self.type.label == LIFECYCLE:
             lifecycle.narrow(form, record)
         self.known.remember_choices(form)
-        _report_value_errors(form)
+        steady_clean(form)
         return form
 
     def _new_form(self, record):
@@ -988,22 +988,6 @@ class Runner:
                 fixes.remember(import_, saved)
         import_.status = status_of(import_)
         import_.save(update_fields=fields)
-
-
-def _report_value_errors(form):
-    """
-    Some plugins raise ValueError when a combination of values is wrong. That
-    would end the validation and hide what is wrong with single fields.
-    """
-    clean = form.clean
-
-    def reporting():
-        try:
-            return clean()
-        except ValueError as exc:
-            raise ValidationError(str(exc)) from exc
-
-    form.clean = reporting
 
 
 def is_damaged(text):

@@ -25,7 +25,7 @@ from .access import error_text, may, require
 from .import_types import SCOPES, addable_type, related_labels
 from .known import current
 from .library import get_library
-from .rowdata import add_slug
+from .rowdata import add_slug, steady_clean
 
 #: Needed so often that they are asked for together with the required fields.
 EXTRA_FIELDS = {
@@ -220,6 +220,7 @@ def _create_one(fix, request):
     if 'tags' in form.fields:
         form.fields['tags'].required = False  # NetBox's form for config templates requires a tag by mistake
     restrict_form_fields(form, request.user)
+    steady_clean(form)
     if known := current():
         known.remember_choices(form)
         known.new(form.instance)
