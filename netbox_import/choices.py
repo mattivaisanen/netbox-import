@@ -10,6 +10,9 @@ class ImportStatusChoices(ChoiceSet):
     IMPORTING = 'importing'
     PARTIAL = 'partial'
     WAITING = 'waiting'
+    RETURNED = 'returned'
+    REJECTED = 'rejected'
+    WITHDRAWN = 'withdrawn'
     IMPORTED = 'imported'
     UNDOING = 'undoing'
     UNDONE = 'undone'
@@ -21,6 +24,9 @@ class ImportStatusChoices(ChoiceSet):
         (IMPORTING, _('Importing'), 'blue'),
         (PARTIAL, _('Incomplete'), 'yellow'),
         (WAITING, _('Waiting for approval'), 'yellow'),
+        (RETURNED, _('Sent back'), 'yellow'),
+        (REJECTED, _('Rejected'), 'red'),
+        (WITHDRAWN, _('Withdrawn'), 'gray'),
         (IMPORTED, _('Imported'), 'green'),
         (UNDOING, _('Undoing'), 'blue'),
         (UNDONE, _('Undone'), 'gray'),
@@ -40,6 +46,9 @@ class RowStateChoices(ChoiceSet):
     SKIPPED = 'skipped'
     IMPORTED = 'imported'
     WAITING = 'waiting'
+    RETURNED = 'returned'
+    REJECTED = 'rejected'
+    WITHDRAWN = 'withdrawn'
 
     CHOICES = (
         (UNCHECKED, _('Not checked'), 'gray'),
@@ -50,9 +59,16 @@ class RowStateChoices(ChoiceSet):
         (SKIPPED, _('Skipped'), 'gray'),
         (IMPORTED, _('Imported'), 'green'),
         (WAITING, _('Waiting for approval'), 'yellow'),
+        (RETURNED, _('Sent back'), 'yellow'),
+        (REJECTED, _('Rejected'), 'red'),
+        (WITHDRAWN, _('Withdrawn'), 'gray'),
     )
 
     #: Rows an import would write.
     READY = (NEW, CHANGE)
+    #: Rows whose change requests are open.
+    UNDECIDED = (WAITING, RETURNED)
+    #: Rows whose changes were not approved. Only withdrawn ones can be opened again.
+    DECLINED = (REJECTED, WITHDRAWN)
     #: Rows that are finished. They are not checked again.
-    DONE = (IMPORTED, WAITING)
+    DONE = (IMPORTED, *UNDECIDED, *DECLINED)

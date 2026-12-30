@@ -178,7 +178,7 @@ class PruneImportsJob(JobRunner):
             self.logger.info('retention_days is 0: all imports are kept')
             return
         old = Import.objects.filter(created__lt=timezone.now() - timedelta(days=days)).exclude(
-            status__in=(*ImportStatusChoices.BUSY, ImportStatusChoices.WAITING))
+            status__in=(*ImportStatusChoices.BUSY, ImportStatusChoices.WAITING, ImportStatusChoices.RETURNED))
         count = old.count()
         old.delete()
         self.logger.info(f'Deleted {count} imports older than {days} days')

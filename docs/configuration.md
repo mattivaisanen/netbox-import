@@ -82,4 +82,5 @@ who are allowed to see them.
 With netbox-change-approval installed, all changes of an import are one batch,
 so approvers can review them together. New objects are marked as pending.
 Changes to existing objects wait, and the import shows how many rows are
-waiting. An import can be undone when none of its changes are waiting.
+waiting. An import can be undone when none of its changes are waiting. Users see who
+rejected a request, and why, only if they may view that change request.

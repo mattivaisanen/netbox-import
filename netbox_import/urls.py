@@ -25,6 +25,7 @@ urlpatterns = [
     path('new/<int:pk>/rows/<int:number>/', views.RowView.as_view(), name='import_row'),
     path('new/<int:pk>/problems/', views.ProblemRowsView.as_view(), name='import_problems'),
     path('new/<int:pk>/run/', views.RunView.as_view(), name='import_run'),
+    path('new/<int:pk>/reopen/', views.ReopenView.as_view(), name='import_reopen'),
     path('new/<int:pk>/undo/', views.UndoView.as_view(), name='import_undo'),
     path('new/<int:pk>/progress/', views.ProgressView.as_view(), name='import_progress'),
     path('matches/', include(get_model_urls(APP, 'savedmatch', detail=False))),

@@ -74,6 +74,17 @@ def _names(items):
     return text if len(items) <= 10 else _('{names} and {count} more').format(names=text, count=len(items) - 10)
 
 
+def has_effect(import_):
+    """False when nothing is left of what the import wrote, because none of it was approved."""
+    if not import_.has_written or not approvals.has_removed(import_) or added_without_log(import_):
+        return import_.has_written
+    found = {}
+    for kind, pk in changes_of(import_).order_by().values_list('changed_object_type', 'changed_object_id').distinct():
+        found.setdefault(kind, []).append(pk)
+    return any(ContentType.objects.get_for_id(kind).model_class().objects.filter(pk__in=numbers).exists()
+               for kind, numbers in found.items())
+
+
 def _changed_since(import_, changes):
     """Names of the objects that something else changed after the import."""
     objects = {(change.changed_object_type_id, change.changed_object_id) for change in changes}
@@ -82,6 +93,9 @@ def _changed_since(import_, changes):
         changed_object_type_id__in={kind for kind, _pk in objects},
         changed_object_id__in={pk for _kind, pk in objects},
     ).exclude(request_id__in=request_ids(import_))
+    # A new object that was not approved is gone already, so there is nothing of it to protect.
+    removed = {(change.changed_object_type_id, change.changed_object_id) for change in changes
+               if change.action == Action.ACTION_CREATE} if approvals.has_removed(import_) else set()
     last = {}
     for change in changes:  # newest first
         last.setdefault((change.changed_object_type_id, change.changed_object_id), change)
@@ -89,6 +103,8 @@ def _changed_since(import_, changes):
     for key in {(change.changed_object_type_id, change.changed_object_id) for change in later} & objects:
         change = last[key]
         obj = change.changed_object_type.model_class().objects.filter(pk=key[1]).first()
+        if obj is None and key in removed:
+            continue
         # A later change that was taken back is no reason to refuse.
         if obj is None or not _same_data(obj.serialize_object(), change.postchange_data, counter_names(type(obj))):
             found.append(change.object_repr)
@@ -187,6 +203,10 @@ def undo(import_, user):
         changes = list(changes_of(import_))
         if not changes:
             raise UndoError(_('The changes from this import are no longer in the change log and cannot be undone.'))
+        if approvals.revised_objects(import_):
+            raise UndoError(_(
+                'Some new objects from this import were revised in their change request. They are not part of the '
+                'import anymore, so it cannot be undone. Delete the objects in NetBox instead.'))
         others = added_without_log(import_)
         edited = _changed_since(import_, changes) + [
             str(obj) for obj, data in others if _plain(serialize_object(obj)) != data]
@@ -212,7 +232,9 @@ def undo(import_, user):
                 raise
             except Exception as exc:  # any failure must end the whole undo
                 raise UndoError(f'{obj}: {error_text(exc)}') from exc
-        import_.rows.filter(state__in=RowStateChoices.DONE).update(state=RowStateChoices.UNCHECKED, object_id=None)
+        # A rejection is final, also after an undo.
+        import_.rows.filter(state__in=RowStateChoices.DONE).exclude(state=RowStateChoices.REJECTED).update(
+            state=RowStateChoices.UNCHECKED, object_id=None, requests=[])
         import_.status = ImportStatusChoices.UNDONE
         import_.request_ids = []
         import_.is_checked = False

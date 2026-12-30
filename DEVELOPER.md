@@ -201,6 +201,12 @@ warning "is not the expected function" in the log.
 `ChangeRequest` model. A held-back change makes the form invalid, so the runner
 asks if a request was stored before it reports an error.
 
+Each row keeps the IDs of its requests in `ImportRow.requests`. `follow()` uses them
+to set the state of the row after the decision. `revise()` calls `retract()` of the
+`ChangeRequest` model, because the public interface has no way to withdraw a request. `outcome.py` counts the objects for
+the result page. The parts of a new device have no request of their own there, so they
+are counted together with the device.
+
 ## Tests
 
 ```bash
@@ -209,7 +215,8 @@ python manage.py test netbox_import
 ```
 
 The tests in `test_lifecycle.py` are skipped unless `netbox_lifecycle` is in
-`PLUGINS`. Run them locally when you change the code for it.
+`PLUGINS`, and those in `test_approvals.py` unless `netbox_change_approval` is. Run
+them locally when you change the code for it.
 
 GitHub runs the tests for pull requests on the newest supported NetBox. Run the
 workflow by hand before a release to include the oldest one.
