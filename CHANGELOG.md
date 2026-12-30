@@ -8,6 +8,9 @@ New:
   Check Rows. The size comes from the mask in the file, and the site is suggested when
   all rows have the same one. The VLAN can be selected too, so that new management
   interfaces are named after it.
+- The size of a missing prefix can be corrected in the list, and an added prefix can be
+  edited until the first rows are imported. The IP addresses in the file can get the
+  corrected mask.
 - Check Rows notices changes in NetBox. When you add a missing site in another tab and
   return, the rows are checked again.
 
