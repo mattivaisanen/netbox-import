@@ -16,6 +16,16 @@ Changed:
 - Rows are checked again automatically after every correction, also in large files. The
   **Check Again** button is no longer needed. You can continue to work during the check.
 - Corrections update the Check Rows page in place instead of loading it again.
+- Excel files are read with much less memory. A file with many sheets, many blank
+  formatted cells or large merged areas could use all memory of the server.
+- A file that contains too much data to be read safely is rejected with a message. This also
+  applies to CSV, JSON and YAML files. See [Large files](docs/configuration.md#large-files).
+- If a sheet has too many rows, the message shows the number of a row that is beyond the limit.
+- Check Rows, the background worker and the download of rows with problems use less memory.
+
+Fixed:
+
+- A CSV file with a very long line caused a server error.
 
 ## 0.9.0 (2026-12-29)
 
