@@ -30,6 +30,8 @@ MAIN_TYPES = (
 )
 #: Accounts and passwords do not belong in a spreadsheet.
 EXCLUDED_APPS = ('users', 'account', 'netbox_import')
+#: Types of those apps that a row can refer to. They can be added with the row, see addable_type().
+OWNER = 'users.owner'
 #: Form fields that are not data.
 EXCLUDED_FIELDS = ('_init_time', 'changelog_message', 'id')
 
@@ -279,7 +281,20 @@ def get_type(label, user=None):
     The ImportType of 'app.model', or None. With `user`, its fields are those
     that this user may import.
     """
-    view_class = _import_view(str(label))
+    label = str(label)
+    return None if label.partition('.')[0] in EXCLUDED_APPS else _import_type(label, user)
+
+
+def addable_type(label):
+    """
+    The ImportType of an object that a row refers to and that can be added with
+    it, or None. An owner is one, although a file of owners is not imported here.
+    """
+    return _import_type(label) if label == OWNER else get_type(label)
+
+
+def _import_type(label, user=None):
+    view_class = _import_view(label)
     return ImportType(view_class, user) if view_class and has_fixed_type(view_class) else None
 
 
@@ -287,12 +302,12 @@ def get_type(label, user=None):
 def _import_view(label):
     """The class behind a type's import page. The same as long as NetBox runs."""
     app, _dot, model = label.partition('.')
-    if app not in EXCLUDED_APPS and app in apps.app_configs:
+    if app in apps.app_configs:
         # Views register themselves. A background worker has not loaded them yet, and loading all addresses is slow.
         module = f'{apps.get_app_config(app).name}.views'
         if find_spec(module):
             import_module(module)
-    if app in EXCLUDED_APPS or model not in registry['views'].get(app, {}):
+    if model not in registry['views'].get(app, {}):
         return None
     for view in registry['views'][app][model]:
         if view['name'] == 'bulk_import' and issubclass(view['view'], BulkImportView):

@@ -5,16 +5,22 @@ Everything an import writes has its request ID in the change log. Undo goes
 through those entries, newest first: added objects are deleted and changed
 ones get their earlier values. It happens completely or not at all, and never
 when somebody has changed one of the objects since.
+
+NetBox does not log owners, so the import itself remembers those that it added.
 """
+import json
+
+from django.apps import apps
 from django.contrib.contenttypes.models import ContentType
+from django.core.serializers.json import DjangoJSONEncoder
 from django.db import transaction
-from django.db.models.deletion import Collector
+from django.db.models.deletion import Collector, ProtectedError
 from django.utils.translation import gettext as _
 from rq.timeouts import JobTimeoutException
 
 from core.choices import ObjectChangeActionChoices as Action
 from core.models import ObjectChange
-from utilities.serialization import deserialize_object
+from utilities.serialization import deserialize_object, serialize_object
 
 from . import approvals
 from .access import error_text, may, require
@@ -33,6 +39,26 @@ class UndoError(Exception):
 
 def request_ids(import_):
     return [item['request'] for item in import_.request_ids]
+
+
+def unlogged(objects):
+    """What to remember of the new objects that NetBox keeps no change log for."""
+    return [{'type': obj._meta.label_lower, 'id': obj.pk, 'data': _plain(serialize_object(obj))}
+            for obj in objects if not hasattr(obj, 'to_objectchange')]
+
+
+def _plain(data):
+    """The data as it is after it was stored as JSON."""
+    return json.loads(json.dumps(data, cls=DjangoJSONEncoder))
+
+
+def added_without_log(import_):
+    """[(object, its data after the import)] of those that still exist, newest first."""
+    found = []
+    for item in reversed([item for entry in import_.request_ids for item in entry.get('unlogged', ())]):
+        if obj := apps.get_model(item['type']).objects.filter(pk=item['id']).first():
+            found.append((obj, item['data']))
+    return found
 
 
 def changes_of(import_):
@@ -137,6 +163,18 @@ def _undo_one(change, user, created):
         require(user, obj, 'change')
 
 
+def _delete_unlogged(obj, user):
+    """Delete an added object, after everything of the import that used it."""
+    require(user, obj, 'delete')
+    try:
+        with transaction.atomic():
+            obj.delete()
+    except ProtectedError as exc:
+        names = _names(f'{item._meta.verbose_name} {item}' for item in exc.protected_objects)
+        raise UndoError(_('{name} is now used by other objects: {others}. Remove or reassign them first.').format(
+            name=obj, others=names)) from exc
+
+
 def undo(import_, user):
     """Undo everything. Raises UndoError and changes nothing when that is not possible."""
     with transaction.atomic():
@@ -149,7 +187,10 @@ def undo(import_, user):
         changes = list(changes_of(import_))
         if not changes:
             raise UndoError(_('The changes from this import are no longer in the change log and cannot be undone.'))
-        if edited := _changed_since(import_, changes):
+        others = added_without_log(import_)
+        edited = _changed_since(import_, changes) + [
+            str(obj) for obj, data in others if _plain(serialize_object(obj)) != data]
+        if edited:
             raise UndoError(_(
                 'These objects have been changed since the import: {names}. Undoing the import would overwrite those '
                 'changes.').format(names=_names(edited)))
@@ -164,6 +205,13 @@ def undo(import_, user):
                 raise
             except Exception as exc:  # any failure must end the whole undo
                 raise UndoError(f'{change.object_repr}: {error_text(exc)}') from exc
+        for obj, _data in others:
+            try:
+                _delete_unlogged(obj, user)
+            except (UndoError, JobTimeoutException):
+                raise
+            except Exception as exc:  # any failure must end the whole undo
+                raise UndoError(f'{obj}: {error_text(exc)}') from exc
         import_.rows.filter(state__in=RowStateChoices.DONE).update(state=RowStateChoices.UNCHECKED, object_id=None)
         import_.status = ImportStatusChoices.UNDONE
         import_.request_ids = []

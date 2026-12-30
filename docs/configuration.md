@@ -63,7 +63,7 @@ The plugin follows the permissions in NetBox.
 | To do this | A user needs |
 | --- | --- |
 | Import a file | **Add** and **view** on Import, and **add** or **change** on the objects in the file |
-| Add a missing site, role or device type | **Add** on that type |
+| Add a missing site, role, owner or device type | **Add** on that type |
 | Add a device type from the library | **Add** on device types, on the templates of its parts, such as interface templates, and on manufacturers if the manufacturer is new |
 | Add a missing prefix | **Add** and **view** on prefixes. **View** on sites and VLANs to select them |
 | Set management addresses | **Add** and **change** on interfaces, IP addresses and devices or virtual machines. **View** on prefixes and VLANs to name interfaces after their VLAN |

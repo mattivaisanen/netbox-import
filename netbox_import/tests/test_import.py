@@ -30,7 +30,7 @@ from extras.models import CachedValue
 from ipam.models import VLAN, VRF, IPAddress, Prefix
 from netbox.registry import registry
 from netbox.views.generic import BulkImportView
-from users.models import ObjectPermission, User
+from users.models import ObjectPermission, Owner, User
 from virtualization.models import Cluster, ClusterType, VirtualMachine
 
 from .. import fixes, readers
@@ -1134,6 +1134,45 @@ class PermissionTest(ImportTestCase):
         self.assertEqual(
             list(Device.objects.values_list('name', 'interface_count', 'console_port_count')), [('sw-1', 2, 1)])
 
+    def test_new_owners(self):
+        """Owners are added like other missing objects. A long name is not a remark."""
+        head = ['Name', 'Site', 'Manufacturer', 'Model', 'Role', 'Status', 'Owner']
+        rows = [[f'sw-{number}', 'Birch Hall', 'Acme', 'Switch 24', 'Access', 'active', owner]
+                for number, owner in enumerate(['Robin Sample', 'Robin Sample', 'Kim van Example'], start=1)]
+        import_, page = self.check(*rows, headers=head)
+        groups = {group['value']: group for group in page.context['groups']}
+        self.assertEqual({name: (group['kind'], group['can_add']) for name, group in groups.items()}, {
+            'Robin Sample': ('missing', True), 'Kim van Example': ('missing', True)})
+        for name, group in groups.items():
+            form = self.client.get(self.page('import_panel', import_), {'key': group['key'], 'action': 'add'}).context
+            self.assertEqual([(item['name'], item['value']) for item in form['inputs']], [('data-name', name)])
+            self.fix(import_, 'add', group['key'], **{'data-name': name})
+        self.assertFalse(Owner.objects.exists())
+        self.import_rows(import_)
+        self.assertEqual(list(Device.objects.order_by('name').values_list('owner__name', flat=True)),
+                         ['Robin Sample', 'Robin Sample', 'Kim van Example'])
+        # NetBox has no change log for owners. Undo finds them all the same, and stops when they are in use.
+        self.assertContains(self.client.get(import_.get_absolute_url()), reverse('users:owner_list'))
+        owner = Owner.objects.get(name='Robin Sample')
+        Site.objects.filter(pk=self.site.pk).update(owner=owner)
+        page = self.client.post(self.page('import_undo', import_), follow=True)
+        self.assertContains(page, 'Robin Sample is now used by other objects: site Birch Hall.')
+        self.assertEqual((Device.objects.count(), Owner.objects.count()), (3, 2))
+        Site.objects.filter(pk=self.site.pk).update(owner=None)
+        self.client.post(self.page('import_undo', import_), follow=True)
+        self.assertEqual((Device.objects.count(), Owner.objects.count()), (0, 0))
+
+        # A file of owners stays on NetBox's own page, and adding one needs the permission.
+        self.assertIsNone(get_type('users.owner'))
+        self.log_in_limited(
+            (Import, ['add', 'view'], None), (Device, ['add', 'view'], None), (Owner, ['view'], None),
+            *((model, ['view'], None) for model in (Site, Manufacturer, DeviceType, DeviceRole)))
+        import_, page = self.check(rows[0], headers=head)
+        self.assertFalse(page.context['groups'][0]['can_add'])
+        self.assertContains(page, 'You do not have permission to add it.')
+        self.assertEqual(self.client.post(self.page('import_fix', import_), {
+            'action': 'add', 'key': page.context['groups'][0]['key'], 'data-name': 'Robin Sample'}).status_code, 404)
+
     def test_new_manufacturer_needs_permission(self):
         self.log_in_limited(
             (Import, ['add', 'view'], None), (Device, ['add', 'view'], None), (DeviceType, ['add', 'view'], None),
@@ -1188,6 +1227,16 @@ class CheckAgainTest(ImportTestCase):
             'status': 'planned'})
         self.assertTrue(self.ask(import_)['is_done'])
         self.assertEqual([row.state for row in import_.rows.all()], ['change', 'new'])
+        self.assertFalse(self.ask(import_)['is_done'])
+
+    def test_owner_added_in_netbox(self):
+        """NetBox keeps no change log for owners."""
+        head = ['Name', 'Site', 'Manufacturer', 'Model', 'Role', 'Status', 'Owner']
+        import_, _page = self.check([*self.ROWS[0][:6], 'Kim van Example'], headers=head)
+        self.assertFalse(self.ask(import_)['is_done'])
+        Owner.objects.create(name='Kim van Example')
+        self.assertTrue(self.ask(import_)['is_done'])
+        self.assertEqual(import_.rows.get().state, 'new')
         self.assertFalse(self.ask(import_)['is_done'])
 
     @mock.patch('netbox_import.jobs.get_number', lambda name: 0)

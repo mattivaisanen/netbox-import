@@ -2,11 +2,13 @@
 from django.contrib.contenttypes.models import ContentType
 from django.db.models import Count, Q, Subquery
 from django.shortcuts import redirect
+from django.urls import reverse
+from django.utils.http import urlencode
 
 from core.choices import ObjectChangeActionChoices
 from netbox.object_actions import BulkDelete, DeleteObject
 from netbox.views import generic
-from utilities.views import register_model_view
+from utilities.views import get_viewname, register_model_view
 
 from .. import approvals, filtersets, forms, jobs, tables, undo
 from ..choices import ImportStatusChoices, RowStateChoices
@@ -73,10 +75,18 @@ class ImportView(generic.ObjectView):
                     item['added'].add(pk)
                 elif (kind, pk) not in created:
                     item['changed'].add(pk)
+        # An owner has no change log. Its list opens instead.
+        lists = {}
+        for obj, _data in undo.added_without_log(instance):
+            if type(obj).objects.restrict(request.user, 'view').filter(pk=obj.pk).exists():
+                kind = ContentType.objects.get_for_model(obj).pk
+                changed.setdefault(kind, {'added': set(), 'changed': set()})['added'].add(obj.pk)
+                lists[kind] = reverse(get_viewname(obj, 'list'))
         types = {kind.pk: kind for kind in ContentType.objects.filter(pk__in=changed)}
         summary = [{
             'type': types[kind], 'name': tables.type_name(types[kind]), 'added': len(item['added']),
             'changed': len(item['changed']),
+            'list': f'{lists[kind]}?{urlencode({"id": sorted(item["added"])}, doseq=True)}' if kind in lists else '',
         } for kind, item in changed.items()]
         # The type of the import first, then what came with it.
         summary.sort(key=lambda item: (item['type'].pk != instance.object_type_id, -item['added'], item['name']))

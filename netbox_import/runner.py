@@ -39,6 +39,7 @@ from . import (  # noqa: F401 (hooks works by itself)
     lifecycle,
     masks,
     prefixes,
+    undo,
     values,
     words,
 )
@@ -143,6 +144,7 @@ class Runner:
         self.no_prefix = Counter()
         self.networks = []  # without a prefix, see prefixes.missing()
         self.names = TakenNames()
+        self.added = []  # new objects that rows refer to
         self.all_checked = import_.check_result.get('all_checked', 0)
         self._ask_again = 0  # when to ask again if this check is still wanted
         self._look_again = 0  # when to ask again what is taken
@@ -221,7 +223,7 @@ class Runner:
         """Save the new objects of this import. A new prefix can belong to a new site, so prefixes come last."""
         wanted = prefixes.used_by(self.fixes.prefixes, active) if self.save else self.fixes.prefixes
         additions.create(self.import_.fixes, self.request, built=active if self.save else None,
-                         sites={fix['site'] for fix in wanted})
+                         sites={fix['site'] for fix in wanted}, added=self.added)
         for fix, error in prefixes.create(wanted, self.user, self.masks):
             # The addresses must not be imported as if their prefix existed.
             message = _('Prefix {prefix} cannot be added: {error}').format(prefix=fix['prefix'], error=error)
@@ -796,9 +798,7 @@ class Runner:
             if info.kind == 'objects':
                 item = str((error.params or {}).get('value', value))
                 return Problem('missing', name, item, details={'current': item})
-            # A device type is required and can have a name of many words, so it is never just a remark.
-            if info.kind == 'object' and name != 'device_type' and values.split_remark(info, original) \
-                    and name not in data.kept:
+            if info.kind == 'object' and values.split_remark(info, original) and name not in data.kept:
                 return remark_problem(name, original)
             scope = data.scopes.get(name, ())
             # A fix may already have changed the value; then the changed one is what does not exist.
@@ -973,7 +973,7 @@ class Runner:
         if self.save:
             if any(row.state in STATES.DONE for row in rows):
                 import_.request_ids = [*import_.request_ids, {
-                    'request': str(self.request.id), 'batch': self.batch_id}]
+                    'request': str(self.request.id), 'batch': self.batch_id, 'unlogged': undo.unlogged(self.added)}]
                 import_.imported = timezone.now()
                 fields += ['request_ids', 'imported']
             if saved := SavedMatch.objects.filter(pk=self.options.get('saved_match')).first():
