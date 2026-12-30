@@ -1,0 +1,15 @@
+{% load i18n %}
+{% comment %}The form to add a prefix for addresses that have none.{% endcomment %}
+<form method="post" action="{% url 'plugins:netbox_import:import_fix' pk=import.pk %}" class="border rounded p-3 mt-3 nbi-steady" data-nbi-once>
+  {% csrf_token %}
+  <input type="hidden" name="key" value="{{ network.key }}">
+  {% if errors %}<div class="alert alert-danger" role="alert">{% for error in errors %}<div>{{ error }}</div>{% endfor %}</div>{% endif %}
+  <div class="row g-3">
+    {% for input in inputs %}<div class="col-12 col-md-4">{% include 'netbox_import/inc/input.html' %}</div>{% endfor %}
+  </div>
+  <div class="btn-list mt-3">
+    <button type="submit" name="action" value="prefix" class="btn btn-primary">{% trans "Add Prefix" %}</button>
+    <a class="btn btn-outline-secondary" href="{% url 'plugins:netbox_import:import_check' pk=import.pk %}" data-nbi-close>{% trans "Cancel" %}</a>
+  </div>
+  <div class="form-text">{% trans "The prefix is created when you import the rows. Its status is Active." %}</div>
+</form>

@@ -1,6 +1,13 @@
 # Changelog
 
-## 0.9.1 (2026-12-30)
+## Unreleased
+
+New:
+
+- Prefixes that NetBox does not have for the IP addresses in a file can be added on
+  Check Rows. The size comes from the mask in the file, and the site is suggested when
+  all rows have the same one. The VLAN can be selected too, so that new management
+  interfaces are named after it.
 
 Changed:
 

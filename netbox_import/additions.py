@@ -132,17 +132,18 @@ def _create_one(fix, request):
     return obj
 
 
-def create(all_fixes, request, built=None):
+def create(all_fixes, request, built=None, sites=()):
     """
     Save the additions among these fixes, in the order they were made. With
-    `built` (the rows of an import), only those that a row uses. A failure is
-    left to the rows: they still miss the object and say so.
+    `built` (the rows of an import), only those that a row uses, and those among
+    `sites`, the names of the sites of new prefixes. A failure is left to the
+    rows: they still miss the object and say so.
     """
     from django.db import transaction
 
     wanted = [fix for fix in all_fixes if fix['kind'] == 'add']
     if built is not None:
-        wanted = used_by(wanted, built)
+        wanted = used_by(wanted, built, sites)
     failed = {}
     for fix in wanted:
         try:
@@ -169,9 +170,10 @@ def planned_options(import_, info, group):
                                     fix['to'][info.name]])))) for fix in planned(import_, info, group)]
 
 
-def used_by(wanted, built):
+def used_by(wanted, built, sites=()):
     """The additions that these rows need, directly or through another addition."""
     values = {(name, text) for data in built for name, text in data.record.items()}
+    values |= {('site', name) for name in sites}
     used = []
     for fix in reversed(wanted):
         if (fix['field'], fix['to'][fix['field']]) in values:
@@ -182,21 +184,21 @@ def used_by(wanted, built):
 
 def try_out(all_fixes, fix, request):
     """Save an addition and roll it back again. Raises ValidationError when it would fail."""
-    with _rehearsal():
+    with rehearsal():
         create(all_fixes, request)
         _create_one(fix, request)
 
 
 def try_all(all_fixes, made, request):
     """Try many additions at once. Returns {id: error} of those that would fail."""
-    with _rehearsal():
+    with rehearsal():
         create(all_fixes, request)
         failed = create(made, request)
     return failed
 
 
 @contextmanager
-def _rehearsal():
+def rehearsal():
     """Nothing that is saved inside is kept, and no event is sent."""
     from django.db import transaction
 

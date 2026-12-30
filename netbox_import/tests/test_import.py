@@ -26,7 +26,7 @@ from dcim.models import (
     Site,
 )
 from extras.models import CachedValue
-from ipam.models import VLAN, IPAddress, Prefix
+from ipam.models import VLAN, VRF, IPAddress, Prefix
 from netbox.registry import registry
 from netbox.views.generic import BulkImportView
 from users.models import ObjectPermission, User
@@ -567,6 +567,84 @@ class VlanInterfaceTest(ImportTestCase):
         address = netaddr.IPAddress('198.51.100.1')
         self.assertEqual(Masks(self.admin).vlan_of(address, None), 100)
         self.assertIsNone(Masks(user).vlan_of(address, None))
+
+
+class MissingPrefixTest(ImportTestCase):
+    """Prefixes that NetBox does not have are added with the import."""
+
+    def row(self, name, address, site='Birch Hall'):
+        return [name, site, 'Acme', 'Switch 24', 'Access', 'active', address, None]
+
+    def networks(self, import_):
+        found = self.client.get(self.page('import_check', import_)).context['networks']
+        return {item['prefix']: item for item in found}
+
+    def test_add_and_undo(self):
+        vlan = VLAN.objects.create(vid=100, name='Management')
+        import_, _page = self.check(
+            self.row('sw-1', '192.0.2.10'),  # has a prefix
+            self.row('sw-2', '198.51.100.9'), self.row('sw-3', '198.51.100.10/25'),  # the mask in the file counts
+            self.row('sw-4', '203.0.113.4'), self.row('sw-5', '203.0.113.5', 'Pine Yard'))
+        found = self.networks(import_)
+        self.assertEqual({name: (item['count'], item['site']) for name, item in found.items()}, {
+            '198.51.100.0/25': (2, 'Birch Hall'), '203.0.113.0/24': (2, '')})
+        key = found['198.51.100.0/25']['key']
+        form = self.client.get(self.page('import_prefix', import_), {'key': key})
+        self.assertContains(form, 'value="198.51.100.0/25"')
+        for wrong in ('', '198.51.100.0', '10/8', '198.51.100.0/99', '192.0.2.0/25', '233.252.0.0/24'):
+            page = self.fix(import_, 'prefix', key, prefix=wrong)
+            self.assertTrue(page.context['errors'], wrong)
+        self.fix(import_, 'prefix', key, prefix='198.51.100.7/24', site='Birch Hall', vlan=str(vlan.pk))
+        self.fix(import_, 'prefixes', use=[found['203.0.113.0/24']['key']])
+        self.assertEqual(self.networks(import_), {})
+        self.assertEqual(Prefix.objects.count(), 1)  # nothing is saved yet
+        import_.refresh_from_db()
+        self.assertEqual(import_.rows.get(number=3).preview['mgmt_ip'], {
+            'text': '198.51.100.9/24', 'note': 'mask_prefix', 'interface': 'Vlan100'})
+
+        self.import_rows(import_)
+        prefix = Prefix.objects.get(prefix='198.51.100.0/24')
+        self.assertEqual((prefix.scope, prefix.vlan, prefix.status), (self.site, vlan, 'active'))
+        self.assertIsNone(Prefix.objects.get(prefix='203.0.113.0/24').scope)
+        self.assertEqual(str(Device.objects.get(name='sw-4').primary_ip4), '203.0.113.4/24')
+        self.client.post(self.page('import_undo', import_))
+        self.assertEqual([str(item) for item in Prefix.objects.all()], ['192.0.2.0/25'])
+
+    def test_failed_prefix_holds_back_its_rows(self):
+        import_, _page = self.check(self.row('sw-1', '192.0.2.10'), self.row('sw-2', '198.51.100.9'))
+        network, = self.networks(import_).values()
+        self.fix(import_, 'prefix', network['key'], prefix='198.51.100.0/24', site='Birch Hall')
+        Site.objects.filter(pk=self.site.pk).update(name='Elm Court')
+        self.import_rows(import_)
+        self.assertFalse(Prefix.objects.filter(prefix='198.51.100.0/24').exists())
+        self.assertFalse(Device.objects.filter(name='sw-2').exists())
+
+    def test_new_site_and_vrf(self):
+        """A prefix can belong to a site that is added in the same import."""
+        vrf = VRF.objects.create(name='Blue')
+        import_, page = self.check(self.row('sw-1', '192.0.2.10', 'Elm Court'), mgmt_vrf='Blue')
+        group, = page.context['groups']
+        self.fix(import_, 'add', group['key'], **{'data-name': 'Elm Court', 'data-status': 'active'})
+        network, = self.networks(import_).values()
+        self.assertEqual((network['vrf'], network['site']), ('Blue', 'Elm Court'))
+        self.fix(import_, 'prefixes', use=[network['key']])
+        self.import_rows(import_)
+        prefix = Prefix.objects.get(vrf=vrf)
+        self.assertEqual((str(prefix), prefix.scope.name), ('192.0.2.0/24', 'Elm Court'))
+
+    def test_permission(self):
+        user = User.objects.create_user('limited')
+        permission = ObjectPermission.objects.create(name='Import', actions=['view', 'add', 'change'])
+        permission.object_types.set(ContentType.objects.get_for_models(
+            Import, Site, Manufacturer, DeviceType, DeviceRole, Device, Interface, IPAddress).values())
+        permission.users.add(user)
+        self.client.force_login(user)
+        import_, page = self.check(self.row('sw-1', '198.51.100.9'))
+        self.assertEqual(page.context['networks'], [])
+        self.assertContains(page, 'Use This Mask')
+        key = import_.check_result['networks'][0]['key']
+        self.assertEqual(self.client.get(self.page('import_prefix', import_), {'key': key}).status_code, 404)
+        self.assertEqual(self.fix(import_, 'prefixes', use=[key]).status_code, 404)
 
 
 class DnsNameTest(ImportTestCase):

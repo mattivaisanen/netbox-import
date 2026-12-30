@@ -7,7 +7,7 @@ from django.utils.translation import gettext as _
 from django.utils.translation import ngettext
 from django.views.generic import View
 
-from .. import additions, approvals, bulk, cleanup, exports, inputs
+from .. import additions, approvals, bulk, cleanup, exports, inputs, prefixes
 from ..choices import RowStateChoices
 from ..fixes import Fixes
 from ..groups import describe
@@ -94,6 +94,7 @@ class CheckView(StepMixin, View):
                 count = row_filter.count(name)
                 labels.append((label, name, count, color if count else 'secondary'))
         new, change = counts.get(RowStateChoices.NEW, 0), counts.get(RowStateChoices.CHANGE, 0)
+        networks = prefixes.still_missing(import_) if prefixes.can_add(request.user) else []
         return {
             'import': import_, 'subtitle': subtitle(import_), 'steps': steps(import_, 3), 'type': import_type,
             'groups': groups, 'single_count': len(single), 'has_problems': bool(found),
@@ -105,6 +106,7 @@ class CheckView(StepMixin, View):
             'missing': [bulk.describe_missing(name, items, import_type) for name, items in missing.items()],
             'fixes': bulk.bundles(import_.fixes),
             'notes': describe_notes(import_, import_type),
+            'networks': networks, 'address_count': sum(item['count'] for item in networks),
             'no_prefix': ', '.join(result.get('no_prefix', {})),
             'mask_count': result.get('notes', {}).get(SINGLE_HOST, 0), 'mask_lengths': range(8, 33),
             'tabs': labels, 'state': state, 'shown_problem': problem, 'page': page,
@@ -229,8 +231,8 @@ def describe_notes(import_, import_type):
     found = []
     if count := counts.get(FROM_PREFIX):
         found.append((
-            ngettext('{count} address uses the mask of a prefix in NetBox',
-                     '{count} addresses use the mask of a prefix in NetBox', count).format(count=count),
+            ngettext('{count} address uses the mask of the prefix that contains it',
+                     '{count} addresses use the mask of the prefix that contains them', count).format(count=count),
             ', '.join(result.get('mask_prefixes', {}))))
     if count := counts.get(NO_ADDRESS):
         found.append((

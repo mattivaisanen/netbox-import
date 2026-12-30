@@ -62,11 +62,13 @@
 </div>
 {% endif %}
 
-{% if notes or mask_count %}
+{% if notes or mask_count or networks %}
 <div class="card mb-3" id="nbi-notes">
   <h2 class="card-header">{% trans "Notes" %}</h2>
   <div class="list-group list-group-flush">
-    {% if mask_count %}
+    {% if networks %}
+      {% include 'netbox_import/inc/networks.html' %}
+    {% elif mask_count %}
       <div class="list-group-item">
         <form method="post" action="{% url 'plugins:netbox_import:import_fix' pk=import.pk %}" class="d-flex flex-wrap justify-content-between align-items-center gap-2" data-nbi-once>
           {% csrf_token %}
@@ -74,10 +76,7 @@
             <i class="mdi mdi-information-outline text-secondary me-1" aria-hidden="true"></i><strong>{% blocktrans count counter=mask_count %}{{ counter }} address has no matching prefix in NetBox{% plural %}{{ counter }} addresses have no matching prefix in NetBox{% endblocktrans %}</strong>
             <div class="text-secondary">{% if no_prefix %}{% blocktrans %}They belong to these networks: {{ no_prefix }}.{% endblocktrans %} {% endif %}{% trans "They are imported with the mask /32 (/128 for IPv6), unless you select another one." %}</div>
           </div>
-          <div class="btn-list align-items-center">
-            <div><select name="length" class="form-select" aria-label="{% trans "Mask for IPv4 addresses" %}">{% for length in mask_lengths %}<option value="{{ length }}"{% if length == 24 %} selected{% endif %}>/{{ length }}</option>{% endfor %}</select></div>
-            <button type="submit" name="action" value="mask" class="btn btn-outline-primary">{% trans "Use This Mask" %}</button>
-          </div>
+          {% include 'netbox_import/inc/mask.html' %}
         </form>
       </div>
     {% endif %}

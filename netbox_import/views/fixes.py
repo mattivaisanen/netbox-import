@@ -13,7 +13,9 @@ from django.utils.translation import gettext as _
 from django.utils.translation import ngettext
 from django.views.generic import View
 
-from .. import additions, bulk, fixes, inputs, values
+from ipam.models import VLAN
+
+from .. import additions, bulk, fixes, inputs, prefixes, values
 from ..choices import RowStateChoices
 from ..groups import describe
 from ..import_types import SCOPES, get_type
@@ -158,6 +160,57 @@ class PanelView(StepMixin, View):
             found.append(inputs.build(field, f'data-{field.name}', initial, request.user, required=field.required,
                                       help_text=help_text, extra=extra))
         return found
+
+
+class PrefixView(StepMixin, View):
+    """The form to add a prefix for a network of the file that has none."""
+
+    def get(self, request, pk):
+        import_ = self.get_import(request, pk)
+        return self.render(request, import_, find_network(request, import_, request.GET.get('key', '')))
+
+    def render(self, request, import_, network, data=None, errors=()):
+        """data: what was entered before, if it could not be saved."""
+        data = data or {'prefix': network['prefix'], 'site': network['site'], 'vlan': ''}
+        site = get_type('dcim.device').fields['site']
+        vlans, vlan_help = vlan_options(request.user), ''
+        if get_type(import_.model._meta.label_lower).has_management and import_.options.get('mgmt_name') != 'fixed':
+            vlan_help = _('New management interfaces are named after the VLAN, for example Vlan100.')
+        if vlans is None:
+            vlan_help = ' '.join(filter(None, [_('Enter the VLAN ID.'), vlan_help]))
+        shown = {'name': '', 'value': '', 'options': None, 'required': False, 'help_text': ''}
+        fields = [
+            {**shown, 'name': 'prefix', 'label': _('Prefix'), 'value': data['prefix'], 'required': True,
+             'help_text': _('VRF: {name}').format(name=network['vrf']) if network['vrf'] else ''},
+            inputs.build(site, 'site', data['site'], request.user,
+                         extra=[('', '---------'), *new_names(import_, site, [])]),
+            {**shown, 'name': 'vlan', 'label': _('VLAN'), 'value': data['vlan'], 'help_text': vlan_help,
+             'options': vlans},
+        ]
+        for item in fields:
+            item['id'] = f'id_{item["name"]}-{network["key"]}'
+        template = 'netbox_import/inc/prefix.html' if request.htmx else 'netbox_import/panel.html'
+        return render(request, template, {
+            'import': import_, 'network': network, 'inputs': fields, 'errors': errors, 'is_prefix': True,
+            'group': {'title': _('Add Prefix')}, 'steps': steps(import_, 3), 'subtitle': subtitle(import_)})
+
+
+def find_network(request, import_, key):
+    """A network of the last check that has no prefix."""
+    for network in prefixes.still_missing(import_) if prefixes.can_add(request.user) else ():
+        if network['key'] == key:
+            return network
+    raise Http404
+
+
+def vlan_options(user):
+    """[(ID, label)] for the VLAN of a new prefix, or None when there are too many for a list."""
+    vlans = list(VLAN.objects.restrict(user, 'view').select_related('site', 'group')[:inputs.MAX_OPTIONS + 1])
+    if len(vlans) > inputs.MAX_OPTIONS:
+        return None
+    # The same number can exist at every site.
+    return [('', '---------'), *((str(vlan.pk), ', '.join(map(str, filter(None, [vlan, vlan.site or vlan.group]))))
+                                 for vlan in vlans)]
 
 
 class FixView(StepMixin, View):
@@ -581,6 +634,70 @@ class FixView(StepMixin, View):
             'mask', text=_('Addresses without a matching prefix use the mask /{length}').format(length=length),
             rows=import_.check_result.get('notes', {}).get(SINGLE_HOST, 0), ipv4=length)]
 
+    def fix_prefix(self, request, import_):
+        """Add the prefix that was entered in the form."""
+        network = find_network(request, import_, request.POST.get('key', ''))
+        data = {name: request.POST.get(name, '').strip() for name in ('prefix', 'site', 'vlan')}
+        masks = Masks(request.user)
+        try:
+            fix = self._new_prefix(network, str(prefixes.read(data['prefix'])), data['site'],
+                                   self._vlan(request.user, data['vlan'], data['site']))
+            rows = RowValues(import_, request.user).build_all()
+            prefixes.validate(import_.fixes, fix, request.user, rows)
+            if failed := prefixes.try_out(import_.fixes, [fix], request, masks):
+                raise ValidationError(failed[0][1])
+        except ValidationError as exc:
+            return PrefixView().render(request, import_, network, data, exc.messages)
+        fix['rows'] = len(prefixes.rows_of(fix, rows))
+        import_.fixes = [*import_.fixes, fix]
+
+    def fix_prefixes(self, request, import_):
+        """Add the prefixes that were left selected in the list, as the list shows them."""
+        if not prefixes.can_add(request.user):
+            raise Http404
+        wanted = set(request.POST.getlist('use'))
+        made = [self._new_prefix(network, network['prefix'], network['site'])
+                for network in prefixes.still_missing(import_) if network['key'] in wanted]
+        if not made:
+            messages.error(request, _('Select at least one prefix.'))
+            return redirect('plugins:netbox_import:import_check', pk=import_.pk)
+        if failed := prefixes.try_out(import_.fixes, made, request, Masks(request.user)):
+            messages.warning(request, ngettext(
+                '{count} prefix cannot be added: {error}', '{count} prefixes cannot be added. The first error: {error}',
+                len(failed)).format(count=len(failed), error=failed[0][1][:300]))
+            wrong = {fix['id'] for fix, _error in failed}
+            made = [fix for fix in made if fix['id'] not in wrong]
+        if len(made) > 1:
+            self._bundle(made, _('{count} prefixes will be added').format(count=len(made)))
+        import_.fixes = [*import_.fixes, *made]
+
+    @staticmethod
+    def _new_prefix(network, prefix, site, vlan=None):
+        details = ', '.join(filter(None, [network['vrf'], site, str(vlan or '')]))
+        text = _('Prefix {prefix} will be added').format(prefix=prefix) + (f' ({details})' if details else '')
+        return fixes.make('prefix', key=network['key'], text=text, rows=network['count'], prefix=prefix,
+                          vrf=network['vrf'], site=site, vlan=vlan.pk if vlan else None)
+
+    @staticmethod
+    def _vlan(user, text, site):
+        """The selected VLAN, or the one with the number that was entered. Raises ValidationError."""
+        if not text:
+            return None
+        vlans = VLAN.objects.restrict(user, 'view')
+        number = whole_number(text, 1, 10 ** 9)
+        if vlan_options(user) is not None:
+            found = list(vlans.filter(pk=number))
+        else:
+            found = list(vlans.filter(vid=number))
+            if len(found) > 1:
+                found = [vlan for vlan in found if site and vlan.site and vlan.site.name == site] or found
+        if len(found) > 1:
+            raise ValidationError(_('Several VLANs have the VLAN ID {number}. Leave the VLAN blank and set it in '
+                                    'NetBox after the import.').format(number=number))
+        if not found:
+            raise ValidationError(_('VLAN "{value}" does not exist in NetBox.').format(value=text))
+        return found[0]
+
     def fix_undo(self, request, import_):
         name = request.POST.get('id')
         undone = [fix for fix in import_.fixes if name in (fix['id'], fix.get('bundle'))]
@@ -634,9 +751,15 @@ class RowValues:
     """The values that rows have now, with all fixes, for Edit Row and Edit Rows."""
 
     def __init__(self, import_, user):
+        self.import_ = import_
         self.type = get_type(import_.model._meta.label_lower, user)
         found = fixes.Fixes(import_.fixes)
-        self.builder = RowBuilder(import_, self.type, found, Masks(user, fixed=found.masks))
+        self.builder = RowBuilder(import_, self.type, found, Masks(user, fixed=found.masks, planned=found.prefixes))
+
+    def build_all(self):
+        """The data of every row that is not skipped."""
+        rows = self.import_.rows.filter(skip=False).exclude(number__in=self.builder.fixes.skipped)
+        return [self.builder.build(row) for row in rows]
 
     def of(self, row):
         """{field: text}"""
