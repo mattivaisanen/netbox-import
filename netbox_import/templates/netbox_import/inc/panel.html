@@ -1,7 +1,7 @@
 {% load i18n %}
 {% comment %}The form to add a missing object, or to select an existing one.{% endcomment %}
 {% if is_device_type and action == 'add' %}{% include 'netbox_import/inc/library.html' %}{% endif %}
-<form method="post" action="{% url 'plugins:netbox_import:import_fix' pk=import.pk %}" enctype="multipart/form-data" class="border rounded p-3 mt-3 nbi-steady" data-nbi-once>
+<form method="post" action="{% url 'plugins:netbox_import:import_fix' pk=import.pk %}" enctype="multipart/form-data" class="border rounded p-3 mt-3 nbi-steady" data-nbi-once data-nbi-stay="problems">
   {% csrf_token %}
   <input type="hidden" name="key" value="{{ group.key }}">
   {% if errors %}<div class="alert alert-danger" role="alert">{% for error in errors %}<div>{{ error }}</div>{% endfor %}</div>{% endif %}

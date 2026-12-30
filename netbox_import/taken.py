@@ -32,6 +32,10 @@ class Taken:
         """Those of the values that are not taken, in the form that look_up() returns."""
         return {self._key(value) for value in values if value not in self}
 
+    def keys(self, values):
+        """The values in the form that look_up() returns."""
+        return {self._key(value) for value in values}
+
     def _add_found(self, values):
         """Remember what NetBox has, and return it."""
         found = {self._key(value) for value in values}

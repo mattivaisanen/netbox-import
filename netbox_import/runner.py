@@ -34,6 +34,7 @@ from . import (  # noqa: F401 (hooks works by itself)
     additions,
     approvals,
     fixes,
+    freshness,
     hooks,
     lifecycle,
     masks,
@@ -81,15 +82,21 @@ logger = logging.getLogger('netbox.plugins.netbox_import')
 STATES = RowStateChoices
 #: Rows in these states are not checked again as long as nothing about them changes...
 CHECKED_STATES = (STATES.NEW, STATES.CHANGE, STATES.SAME, STATES.SKIPPED)
-#: ...and the last check is not older than this. Somebody may have changed NetBox since.
+#: ...and the last check of all rows is not older than this. Changes in NetBox are found earlier, see freshness.py.
 TRUST_SECONDS = 1800
 
 #: Other users keep working during an import. Ask again after this time which names and addresses are taken.
 LOOK_UP_SECONDS = 5
+#: A check that the user has overtaken with another change stops after this time.
+ASK_SECONDS = 1
 
 
 class _RollBack(Exception):
     """Ends a transaction without keeping anything."""
+
+
+class _Replaced(Exception):
+    """Ends a check that has not seen the latest change of the user."""
 
 
 class RowFailed(Exception):
@@ -107,8 +114,11 @@ def get_attribute(obj, path):
 
 
 class Runner:
-    def __init__(self, import_, request, save=False):
+    def __init__(self, import_, request, save=False, job=None):
+        """job: this check runs while the user keeps working, until the import has another job or none."""
         self.import_ = import_
+        self.job = job
+        self.started = time.time()
         self.request = request
         self.user = request.user
         self.save = save
@@ -135,6 +145,8 @@ class Runner:
         self.networks = []  # without a prefix, see prefixes.missing()
         self.names = TakenNames()
         self.added = []  # new objects that rows refer to
+        self.all_checked = import_.check_result.get('all_checked', 0)
+        self._ask_again = 0  # when to ask again if this check is still wanted
         self._look_again = 0  # when to ask again what is taken
         self._known = {}
         self._defaults = None
@@ -143,9 +155,6 @@ class Runner:
 
     def run(self):
         """Check or import every open row, and store the outcome."""
-        rows = list(self.import_.rows.exclude(state__in=STATES.DONE).order_by('number'))
-        if self.save:
-            rows = [row for row in rows if row.state in STATES.READY]
         queue = events_queue.get()
         # Other plugins may add a message for every row, also during a check. The result page says it once.
         shown_messages = getattr(self.request, '_messages', None)
@@ -154,7 +163,12 @@ class Runner:
             # The objects can be in another database than the import itself. A check rolls back both.
             with transaction.atomic(), transaction.atomic(using=self.using):
                 # A second click or another user waits here and then finds nothing left to do.
-                Import.objects.select_for_update().get(pk=self.import_.pk)
+                # A check that runs while the user works must not keep them waiting.
+                if self.job is None:
+                    Import.objects.select_for_update().only('pk').get(pk=self.import_.pk)
+                rows = list(self.import_.rows.exclude(state__in=STATES.DONE).order_by('number'))
+                if self.save:
+                    rows = [row for row in rows if row.state in STATES.READY]
                 with approvals.batch(self.batch_id), self.known.active():
                     self._rows(rows)
                 if not self.save:
@@ -164,9 +178,20 @@ class Runner:
             # The rehearsal must not send webhooks or notifications.
             if queue is not None:
                 queue.clear()
-            self._store(rows)
+            with transaction.atomic():
+                if self.job is None or self._is_current(lock=True):
+                    self._store(rows)
+        except _Replaced:
+            if queue is not None:
+                queue.clear()
         finally:
             self.request._messages = shown_messages
+
+    def _is_current(self, lock=False):
+        """False when the user has changed something since this check started, so that nobody needs its outcome."""
+        found = Import.objects.filter(pk=self.import_.pk, job=self.job)
+        # Counted by the database, because known.py answers other questions from memory.
+        return bool(found.select_for_update().values_list('pk', flat=True)) if lock else found.count() > 0
 
     def _rows(self, rows):
         built = [self.builder.build(row) for row in rows]
@@ -178,6 +203,10 @@ class Runner:
         self._prepare_lifecycle(active)
         todo = built if self.save else self._not_checked_yet(built)
         for count, data in enumerate(todo, start=1):
+            if self.job is not None and time.monotonic() > self._ask_again:
+                if not self._is_current():
+                    raise _Replaced()
+                self._ask_again = time.monotonic() + ASK_SECONDS
             if time.monotonic() > self._look_again:
                 self._look_up(todo[count - 1:])
                 self._look_again = time.monotonic() + LOOK_UP_SECONDS
@@ -250,18 +279,38 @@ class Runner:
         """
         fields = {name for data in built for name in data.record}
         depends = any(self.type.fields[name].model is self.type.model for name in fields)
-        recent = self.import_.check_result.get('time', 0) > time.time() - TRUST_SECONDS
+        last = self.import_.check_result.get('time', 0)
+        self.all_checked = self.import_.check_result.get('all_checked', last)
+        trust = not depends and self.all_checked > self.started - TRUST_SECONDS and \
+            not freshness.is_related_changed(self.type, last)
+        if not trust:
+            self.all_checked = self.started
+        changed = self._changed_in_netbox(built, last) if trust else set()
         basis = json.dumps([self.options, self.user.pk], sort_keys=True)
         todo, racks = [], set()
         for data in built:
             before, data.row.checked = data.row.checked, self._fingerprint(data, basis)
-            if depends or not recent or data.row.checked != before or data.row.state not in CHECKED_STATES:
+            if not trust or data.row.number in changed or data.row.checked != before or \
+                    data.row.state not in CHECKED_STATES:
                 todo.append(data)
                 racks.add(self._rack(data))
         # Devices of the same file can be in each other's way, so a rack is checked as a whole.
         racks.discard(None)
         numbers = {data.row.number for data in todo}
         return [data for data in built if data.row.number in numbers or self._rack(data) in racks]
+
+    def _changed_in_netbox(self, built, since):
+        """Numbers of the rows whose object was changed or added in NetBox after the last check."""
+        changed = freshness.changed_objects(self.type, since)
+        new = [data for data in built if data.row.state == STATES.NEW]
+        if changed and (self.rule is None or 'name' not in self.rule.required):
+            # Without names there is no quick way to see which rows the new objects are about.
+            return {data.row.number for data in built
+                    if data.row.state == STATES.NEW or data.row.object_id in changed}
+        found = self._look_up(new) if new else set()
+        return {data.row.number for data in built if data.row.state != STATES.NEW and data.row.object_id in changed} | {
+            data.row.number for data in new
+            if found.intersection(self.names.keys(self._names_of([data])) | self._addresses_of([data]))}
 
     def _fingerprint(self, data, basis):
         parts = [basis, data.record, data.comments, [str(item) for item in data.addresses], data.vlan_name,
@@ -281,11 +330,16 @@ class Runner:
 
     def _row(self, data):
         row = data.row
+        before = row.preview
         row.problems, row.preview = [], {}
         data.interface_name = ''
         if self._is_skipped(row):
             row.state = STATES.SKIPPED
             self._preview(data)
+            for name, shown in row.preview.items():
+                # What the last check found out stays, so that the row keeps its height in the list.
+                if before.get(name, {}).get('text') == shown['text']:
+                    shown.update({**before[name], **shown})
             return
         free = self.names.free(self._names_of([data])) | self.management.taken.free(self._addresses_of([data]))
         problems = self._try(data)
@@ -903,7 +957,9 @@ class Runner:
         ImportRow.objects.bulk_update(rows, ['state', 'checked', 'problems', 'preview', 'object_id'], batch_size=500)
         import_ = self.import_
         import_.check_result = {
-            'time': int(time.time()),
+            # Changes made in NetBox during a check may be too late for it. Those of an import are its own.
+            'time': time.time() if self.save else self.started,
+            'all_checked': self.all_checked,
             'groups': self.groups.as_list(),
             'notes': dict(self.notes),
             'mask_prefixes': dict(self.mask_prefixes.most_common(5)),

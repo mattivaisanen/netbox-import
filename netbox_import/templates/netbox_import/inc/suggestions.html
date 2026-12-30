@@ -1,7 +1,7 @@
 {% load i18n %}
 {% comment %}All suggestions in one list. Each can be left out, or answered in another way below its line.{% endcomment %}
 <div data-nbi-key="suggested" class="list-group-item">
-  <form method="post" action="{% url 'plugins:netbox_import:import_fix' pk=import.pk %}" id="nbi-suggestions" data-nbi-once>{% csrf_token %}</form>
+  <form method="post" action="{% url 'plugins:netbox_import:import_fix' pk=import.pk %}" id="nbi-suggestions" data-nbi-once data-nbi-stay="problems">{% csrf_token %}</form>
   <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
     <div class="nbi-grow">
       <div><i class="mdi mdi-alert text-danger me-1" aria-hidden="true"></i><strong>{{ suggested_title }}</strong></div>
@@ -21,7 +21,7 @@
       </tr></thead>
       <tbody>
         {% for item in suggested %}
-          <tr>
+          <tr data-nbi-key="{{ item.key }}">
             <td><input type="checkbox" class="form-check-input" form="nbi-suggestions" name="use" value="{{ item.key }}" id="use-{{ item.key }}" checked></td>
             <td class="text-secondary">{{ item.label }}</td>
             <td class="nbi-cell"><label for="use-{{ item.key }}">{{ item.value }}</label>{% if item.scope %}<div class="small text-secondary">{{ item.scope }}</div>{% endif %}</td>

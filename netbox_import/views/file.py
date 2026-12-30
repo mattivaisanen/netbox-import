@@ -193,6 +193,7 @@ class FileView(StepMixin, View):
             import_.sheet = sheet['name'][:255]
             import_.headers = headers
             import_.options = {'sheet_notes': {**sheet['notes'], 'left_out': left_out}}
-            import_.fixes, import_.check_result, import_.is_checked = [], {}, False
-            import_.save()
+            import_.fixes, import_.check_result, import_.is_checked, import_.job = [], {}, False, None
+            import_.save(update_fields=[
+                'object_type', 'sheet', 'headers', 'options', 'fixes', 'check_result', 'is_checked', 'job'])
         return redirect('plugins:netbox_import:import_columns', pk=pk)

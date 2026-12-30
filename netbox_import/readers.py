@@ -5,12 +5,9 @@ Everything here works in memory. Columns whose name announces passwords are
 emptied before anything is stored.
 """
 import csv
-import datetime
 import io
 import json
 import re
-import zipfile
-from decimal import Decimal
 
 import yaml
 from django.utils.translation import gettext as _
@@ -23,8 +20,13 @@ from .settings import get_number
 HEADER_ROWS = 20
 #: Most columns read from a sheet.
 MAX_COLUMNS = 200
-#: An Excel file is a ZIP archive. One that grows beyond this is not opened.
+#: An Excel file is a ZIP archive. No more than this is unpacked, in bytes.
 MAX_UNPACKED = 200 * 1024 * 1024
+#: Most cells and characters kept from one file, in all sheets together. Both decide how much memory it needs.
+MAX_CELLS = 2_000_000
+MAX_TEXT = 20_000_000
+#: Most values, lists and objects read from a YAML file.
+MAX_YAML_VALUES = 500_000
 
 #: A number that Excel has rounded, such as 1.23E+11: its last digits are lost.
 SCIENTIFIC = re.compile(r'^\d([.,]\d+)?E\+\d+$', re.IGNORECASE)
@@ -32,6 +34,22 @@ SCIENTIFIC = re.compile(r'^\d([.,]\d+)?E\+\d+$', re.IGNORECASE)
 
 class ReadError(Exception):
     """The file cannot be read. The message is for the user."""
+
+
+class TooLarge(ReadError):
+    """The file needs more memory than one file may use."""
+
+    def __init__(self):
+        super().__init__(_('The file contains too much data to be read safely. Split it into smaller files, or delete '
+                           'the sheets and columns that you do not need.'))
+
+
+def too_many_rows(name, number):
+    """The error for a sheet with data in this row, which is below the last one allowed."""
+    return ReadError(_(
+        'The sheet "{name}" has data in row {number}, but a sheet can have up to {limit} rows. Split it into smaller '
+        'files, or delete the rows that you do not need.').format(
+            name=name, number=number, limit=get_number('max_rows')))
 
 
 #: Characters without a width. They come along when text is copied from web pages and system windows.
@@ -113,14 +131,35 @@ def read(name, content):
     limit = get_number('max_rows')
     for sheet in sheets:
         if len(sheet['rows']) - sheet['header_row'] > limit:
-            raise ReadError(_('The sheet "{name}" has more than {limit} rows. Split it into smaller files.').format(
-                name=sheet['name'], limit=limit))
+            raise too_many_rows(sheet['name'], len(sheet['rows']))
     return sheets
+
+
+class _YamlLoader(yaml.SafeLoader):
+    """The safe loader, which also stops at a file that needs too much memory: about 1 KB for each value."""
+
+    def __init__(self, stream):
+        super().__init__(stream)
+        self.left = MAX_YAML_VALUES
+
+    def _count(self, number):
+        self.left -= number
+        if self.left < 0:
+            raise TooLarge()
+
+    def compose_node(self, parent, index):
+        self._count(1)
+        return super().compose_node(parent, index)
+
+    def flatten_mapping(self, node):
+        # Fields taken over with << are copied, and can be taken over again.
+        super().flatten_mapping(node)
+        self._count(len(node.value))
 
 
 def _yaml_records(text):
     """The records of a YAML file. A file with several documents counts as one list."""
-    documents = [document for document in yaml.safe_load_all(text) if document is not None]
+    documents = [document for document in yaml.load_all(text, Loader=_YamlLoader) if document is not None]
     if len(documents) == 1:
         return documents[0]
     return [record for document in documents for record in (document if isinstance(document, list) else [document])]
@@ -151,65 +190,22 @@ def decode(content):
 # Excel
 #
 
-def cell_text(cell):
-    """The value of an Excel cell as the text a person would type."""
-    value = cell.value
-    if value is None:
-        return ''
-    if isinstance(value, bool):
-        return 'true' if value else 'false'
-    if isinstance(value, datetime.datetime):
-        return value.strftime('%Y-%m-%d') if value.time() == datetime.time() else value.strftime('%Y-%m-%d %H:%M:%S')
-    if isinstance(value, (datetime.date, datetime.time)):
-        return value.isoformat()
-    if isinstance(value, (int, float, Decimal)):
-        # Excel keeps 15 digits. Longer numbers have lost their end already.
-        if abs(value) >= 1e15:
-            return f'{value:.6E}'
-        if value == int(value):
-            text = str(int(value))
-            # A format such as 00000 shows the leading zeros that the value itself does not have.
-            zeros = cell.number_format or ''
-            return text.zfill(len(zeros)) if re.fullmatch('0+', zeros) else text
-        return repr(round(value, 10)) if isinstance(value, float) else str(value)
-    return str(value)
-
-
 def read_excel(content):
-    import openpyxl
+    # Loaded when it is first needed, because most pages of NetBox never do.
+    from . import excel
 
+    limit = get_number('max_rows')
     try:
-        with zipfile.ZipFile(io.BytesIO(content)) as archive:
-            if sum(item.file_size for item in archive.infolist()) > MAX_UNPACKED:
-                raise ReadError(_('The Excel file contains too much data. Split it into smaller files.'))
-        # Not read-only: that mode knows nothing about merged cells and cell notes.
-        book = openpyxl.load_workbook(io.BytesIO(content), data_only=True, keep_links=False)
-    except ReadError:
-        raise
-    except Exception as exc:  # openpyxl raises many kinds of errors for a damaged file
+        found = excel.read(content, limit + HEADER_ROWS, MAX_COLUMNS,
+                           excel.Budget(unpacked=MAX_UNPACKED, cells=MAX_CELLS, text=MAX_TEXT))
+    except excel.TooMuchData as exc:
+        raise TooLarge() from exc
+    except excel.TooManyRows as exc:
+        raise too_many_rows(exc.sheet, exc.number) from exc
+    except Exception as exc:  # a damaged file can fail in many ways
         raise ReadError(_('The Excel file cannot be read. Open it in Excel, save it, and add it again.')) from exc
-    return [_excel_sheet(sheet) for sheet in book.worksheets if sheet.sheet_state == 'visible']
-
-
-def _excel_sheet(sheet):
-    limit = get_number('max_rows') + HEADER_ROWS + 1
-    rows, comments = [], {}
-    for number, row in enumerate(sheet.iter_rows(max_row=min(sheet.max_row, limit), max_col=MAX_COLUMNS), start=1):
-        rows.append([cell_text(cell) for cell in row])
-        texts = [f'{cell.comment.text}'.strip() for cell in row if cell.comment]
-        if texts:
-            comments[str(number)] = '\n'.join(texts)
-    merged = 0
-    for area in sheet.merged_cells.ranges:
-        # A wide merged cell is a title. One that goes down belongs to every row it covers.
-        if area.min_col != area.max_col or area.min_row > len(rows) or area.min_col > MAX_COLUMNS:
-            continue
-        value = rows[area.min_row - 1][area.min_col - 1]
-        for number in range(area.min_row, min(area.max_row, len(rows))):
-            rows[number][area.min_col - 1] = value
-            merged += 1
-    hidden = [number for number, size in sheet.row_dimensions.items() if size.hidden and number <= len(rows)]
-    return new_sheet(sheet.title, rows, comments=comments, merged=merged, hidden=len(hidden))
+    return [new_sheet(sheet.name, sheet.rows, comments=sheet.comments, merged=sheet.merged, hidden=sheet.hidden)
+            for sheet in found]
 
 
 #
@@ -234,13 +230,13 @@ def find_delimiter(text):
 
 def read_text(name, text):
     """CSV, or cells pasted from a spreadsheet."""
-    delimiter = find_delimiter(text)
-    if text[:4].lower() == 'sep=':
-        text = text.split('\n', 1)[-1]
     try:
+        delimiter = find_delimiter(text)
+        if text[:4].lower() == 'sep=':
+            text = text.split('\n', 1)[-1]
         rows = []
         for row in csv.reader(io.StringIO(text, newline=''), delimiter=delimiter):
-            rows.append(row)
+            rows.append(row[:MAX_COLUMNS])
             if len(rows) > get_number('max_rows') + HEADER_ROWS + 1:
                 break
     except csv.Error as exc:
@@ -258,31 +254,50 @@ def read_records(name, data):
         data = lists[0] if lists else [data]
     if not isinstance(data, list) or not all(isinstance(item, dict) for item in data):
         raise ReadError(_('The file must contain a list of objects with the same field names.'))
-    headers = list(dict.fromkeys(str(key) for item in data for key in item))
-    parts = part_names()
-    rows = [headers] + [[_part_text(item.get(key)) if key in parts else _record_text(item.get(key))
-                         for key in headers] for item in data]
+    if len(data) > get_number('max_rows'):
+        raise too_many_rows(name, len(data) + 1)
+    headers = list(dict.fromkeys(str(key) for item in data for key in item))[:MAX_COLUMNS]
+    parts, reader = part_names(), _RecordReader()
+    try:
+        rows = [headers] + [[reader.part(item.get(key)) if key in parts else reader.text(item.get(key))
+                             for key in headers] for item in data]
+    except RecursionError as exc:
+        raise ReadError(_('The file cannot be read: {error}').format(error=exc)) from exc
     sheet = new_sheet(name, rows)
     sheet['header_row'] = 1
     return sheet
 
 
-def _part_text(value):
-    """Interfaces of a device type and the like stay a list, which rowdata.py reads again."""
-    return json.dumps(value, default=str) if value else ''
+class _RecordReader:
+    """
+    Turns values into text. A YAML file can use one list many times inside
+    others, so a small file can become a text without end. That is counted here.
+    """
 
+    def __init__(self):
+        self.left = MAX_TEXT
 
-def _record_text(value):
-    if value is None:
-        return ''
-    if isinstance(value, bool):
-        return 'true' if value else 'false'
-    if isinstance(value, dict):
-        # NetBox's own exports describe a related object like this.
-        return _record_text(next((value[key] for key in ('name', 'model', 'value', 'slug') if key in value), ''))
-    if isinstance(value, list):
-        return ','.join(_record_text(item) for item in value)
-    return str(value)
+    def _count(self, text):
+        self.left -= len(text) + 1
+        if self.left < 0:
+            raise TooLarge()
+        return text
+
+    def part(self, value):
+        """Interfaces of a device type and the like stay a list, which rowdata.py reads again."""
+        return ''.join(map(self._count, json.JSONEncoder(default=str).iterencode(value))) if value else ''
+
+    def text(self, value):
+        if value is None:
+            return self._count('')
+        if isinstance(value, bool):
+            return 'true' if value else 'false'
+        if isinstance(value, dict):
+            # NetBox's own exports describe a related object like this.
+            return self.text(next((value[key] for key in ('name', 'model', 'value', 'slug') if key in value), ''))
+        if isinstance(value, list):
+            return ','.join(self.text(item) for item in value)
+        return self._count(str(value))
 
 
 #

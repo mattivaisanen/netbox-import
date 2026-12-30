@@ -17,6 +17,7 @@ urlpatterns = [
     path('new/<int:pk>/columns/', views.ColumnsView.as_view(), name='import_columns'),
     path('new/<int:pk>/constant/', views.ConstantView.as_view(), name='import_constant'),
     path('new/<int:pk>/check/', views.CheckView.as_view(), name='import_check'),
+    path('new/<int:pk>/check/again/', views.CheckAgainView.as_view(), name='import_check_again'),
     path('new/<int:pk>/panel/', views.PanelView.as_view(), name='import_panel'),
     path('new/<int:pk>/prefix/', views.PrefixView.as_view(), name='import_prefix'),
     path('new/<int:pk>/fix/', views.FixView.as_view(), name='import_fix'),

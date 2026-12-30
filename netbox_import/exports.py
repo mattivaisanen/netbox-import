@@ -1,5 +1,6 @@
 """Excel files to download: a template for a type, and the rows that still have problems."""
 import io
+from itertools import chain, islice, zip_longest
 
 from django.http import HttpResponse
 from django.utils.text import slugify
@@ -30,6 +31,40 @@ def _write(sheet, rows):
             cell.number_format = '@'
 
 
+def _long_list(title, headers, lines, filename):
+    """A file with one sheet that is written row by row, so that a long list needs little memory."""
+    from openpyxl import Workbook
+    from openpyxl.cell import WriteOnlyCell
+    from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
+    from openpyxl.styles import Font
+    from openpyxl.utils import get_column_letter
+
+    def cells(line, font=None):
+        for value in line:
+            cell = WriteOnlyCell(sheet, ILLEGAL_CHARACTERS_RE.sub('', str(value)))
+            # As text, so that no cell can run as a formula.
+            cell.data_type, cell.number_format = 's', '@'
+            if font:
+                cell.font = font
+            yield cell
+
+    book = Workbook(write_only=True)
+    sheet = book.create_sheet(title)
+    lines = iter(lines)
+    first = [headers, *islice(lines, 49)]
+    # These have to be known before the first row is written.
+    for index, texts in enumerate(zip_longest(*first, fillvalue=''), start=1):
+        sheet.column_dimensions[get_column_letter(index)].width = _width(texts)
+    sheet.freeze_panes = 'A2'
+    for number, line in enumerate(chain(first, lines)):
+        sheet.append(cells(line, None if number else Font(bold=True)))
+    return _response(book, filename)
+
+
+def _width(texts):
+    return min(max(max(len(str(text or '')) for text in texts) + 2, 10), 50)
+
+
 def _finish(book, filename):
     from openpyxl.styles import Font
 
@@ -37,9 +72,12 @@ def _finish(book, filename):
         for cell in sheet[1]:
             cell.font = Font(bold=True)
         for column in sheet.columns:
-            width = max(len(str(cell.value or '')) for cell in column[:50])
-            sheet.column_dimensions[column[0].column_letter].width = min(max(width + 2, 10), 50)
+            sheet.column_dimensions[column[0].column_letter].width = _width(cell.value for cell in column[:50])
         sheet.freeze_panes = 'A2'
+    return _response(book, filename)
+
+
+def _response(book, filename):
     buffer = io.BytesIO()
     book.save(buffer)
     response = HttpResponse(buffer.getvalue(), content_type=CONTENT_TYPE)
@@ -85,10 +123,8 @@ def problem_rows(import_, import_type, rows, user):
     """The rows as they are in the file, with what is wrong in the last column."""
     groups = {group['key']: describe(group, import_type, user)['title']
               for group in import_.check_result.get('groups', [])}
-    book = _book()
-    sheet = book.active
-    sheet.title = (import_.sheet or _('Rows'))[:31].translate({ord(c): ' ' for c in '[]:*?/\\'})
-    _write(sheet, [[*import_.headers, _('Problem')]] + [
-        [*row.values, '; '.join(str(groups.get(item['key'], '')) for item in row.problems)] for row in rows
-    ])
-    return _finish(book, f'{slugify(import_.name.rsplit(".", 1)[0]) or "import"}-problems')
+    title = (import_.sheet or _('Rows'))[:31].translate({ord(c): ' ' for c in '[]:*?/\\'})
+    lines = ([*row.values, '; '.join(str(groups.get(item['key'], '')) for item in row.problems)]
+             for row in rows.iterator(chunk_size=500))
+    return _long_list(title, [*import_.headers, _('Problem')], lines,
+                      f'{slugify(import_.name.rsplit(".", 1)[0]) or "import"}-problems')

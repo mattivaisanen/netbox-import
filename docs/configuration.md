@@ -31,6 +31,19 @@ A check saves all rows and rolls the changes back, so it takes about as long as
 the import: about a minute for 1,000 devices with IP addresses. If you increase
 `max_rows`, increase `job_timeout` as well.
 
+### Large files
+
+The size of a file says little about the memory that it needs, so the contents are
+limited as well. A file is rejected with a message when:
+
+- a sheet has data below the row limit (`max_rows`). Blank rows with formatting do not count.
+- its sheets have more than 2,000,000 cells or 20,000,000 characters together. Blank
+  cells between others count as cells.
+- an Excel file is larger than 200 MB when it is unpacked
+- a YAML file has more than 500,000 values
+
+These limits also apply if you increase `max_upload_mb` or `max_rows`.
+
 ## Standard import pages
 
 When `replace_netbox_import` is on, buttons, menu icons and bookmarks for the

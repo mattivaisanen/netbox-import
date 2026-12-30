@@ -1,5 +1,7 @@
 """One import from file to undo, and the rules that protect NetBox's data."""
+import datetime
 import io
+import uuid
 from unittest import mock
 
 import netaddr
@@ -8,6 +10,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import RequestFactory, TestCase, override_settings
 from django.urls import reverse
 from openpyxl import Workbook, load_workbook
+from openpyxl.comments import Comment
 
 from core.models import ObjectChange
 from dcim.models import (
@@ -30,10 +33,10 @@ from netbox.views.generic import BulkImportView
 from users.models import ObjectPermission, Owner, User
 from virtualization.models import Cluster, ClusterType, VirtualMachine
 
-from .. import fixes
+from .. import fixes, readers
 from ..columns import guess_type, suggest
 from ..import_types import get_type
-from ..jobs import job_request
+from ..jobs import ImportJob, job_request
 from ..masks import Masks
 from ..middleware import ImportPageMiddleware
 from ..models import Import, SavedMatch
@@ -899,6 +902,48 @@ class FileTest(ImportTestCase):
         self.assertEqual((page.context['type'], page.context['headers']), ('ipam.prefix', ['Prefix', 'Status']))
         self.assertEqual(self.client.post(self.page('import_sheet', import_), {'sheet': '9'}).status_code, 404)
 
+    def test_excel_values(self):
+        """What readers.py takes from an Excel file besides plain text."""
+        book = Workbook()
+        sheet = book.active
+        for row in (['Name', 'Site', 'Installed', 'Asset Tag', 'Draws Power', 'Uptime'],
+                    [' sw-1 ', 'Birch Hall', datetime.date(2024, 3, 1), 7, True, datetime.timedelta(hours=30)],
+                    ['sw-2', None, datetime.datetime(2024, 3, 1, 9, 30), 12.5, False, 1e15]):
+            sheet.append(row)
+        sheet['D2'].number_format = '0000'
+        sheet.merge_cells('B2:B3')
+        sheet['A3'].comment = Comment('Replace soon', 'admin')
+        sheet.row_dimensions[3].hidden = True
+        for number in range(4, 200):
+            sheet.cell(number, 1).number_format = '0.00'  # blank, but with a format
+        book.create_sheet('Hidden').sheet_state = 'hidden'
+        buffer = io.BytesIO()
+        book.save(buffer)
+        found, = readers.read('list.xlsx', buffer.getvalue())
+        self.assertEqual(found['rows'][1:], [
+            ['sw-1', 'Birch Hall', '2024-03-01', '0007', 'true', '1 day, 6:00:00'],
+            ['sw-2', 'Birch Hall', '2024-03-01 09:30:00', '12.5', 'false', '1.000000E+15']])
+        self.assertEqual(found['notes'], {'comments': {'3': 'Replace soon'}, 'merged': 1, 'hidden': 1})
+
+    def test_too_much_data(self):
+        """A file that would fill the memory of the server gets a message instead."""
+        content = excel(HEADERS, *[[f'sw-{number}', 'Birch Hall'] for number in range(200)])
+        aliases = b'a: &a [x, x, x, x, x, x, x, x]\n' + b''.join(
+            b'%c: &%c [%s]\n' % (name, name, b', '.join([b'*%c' % (name - 1)] * 8)) for name in b'bcdefghijklm')
+        for name, data, limit, value in (
+            ('cells.xlsx', content, 'MAX_CELLS', 300),
+            ('text.xlsx', content, 'MAX_TEXT', 300),
+            ('lists.yaml', aliases, 'MAX_TEXT', 100000),
+            ('values.yaml', b'- name: sw-1\n' * 50, 'MAX_YAML_VALUES', 50),
+        ):
+            with self.subTest(name), mock.patch.object(readers, limit, value):
+                page = self.client.post(self.page('import_new'), {
+                    'file': SimpleUploadedFile(name, data), 'type': 'dcim.device'})
+                self.assertContains(page, 'too much data')
+        with mock.patch.object(readers, 'get_number', return_value=100):
+            with self.assertRaisesMessage(readers.ReadError, 'up to 100 rows'):
+                readers.read('rows.xlsx', content)
+
     def test_downloads_have_no_formulas(self):
         import_, _page = self.check(['=1+1', 'Nowhere', 'Acme', 'Switch 24', 'Access', 'active', None, None])
         for url in (self.page('import_problems', import_), self.page('template') + '?type=dcim.device'):
@@ -906,7 +951,8 @@ class FileTest(ImportTestCase):
             self.assertNotIn('f', {cell.data_type for row in sheet for cell in row})
 
     def test_bad_input_is_no_server_error(self):
-        for name, content in (('a.xlsx', b'PK\x03\x04no'), ('a.json', b'{'), ('a.exe', b'\0\1'), ('a.csv', b'a;b\n')):
+        for name, content in (('a.xlsx', b'PK\x03\x04no'), ('a.json', b'{'), ('a.exe', b'\0\1'), ('a.csv', b'a;b\n'),
+                              ('b.csv', b'a,b\n' + b',' * 200000)):
             file = SimpleUploadedFile(name, content)
             self.assertEqual(self.client.post(
                 self.page('import_new'), {'file': file, 'type': 'dcim.device'}, follow=True).status_code, 200)
@@ -1156,3 +1202,68 @@ class PermissionTest(ImportTestCase):
         self.assertEqual([device.name for device in Device.objects.all()], ['sw-1'])
         # Imports of others are out of reach.
         self.assertEqual(self.client.get(self.page('import_check', admin_import)).status_code, 404)
+
+
+class CheckAgainTest(ImportTestCase):
+    """The page asks for a new check by itself. The server decides if one is needed."""
+
+    ROWS = (['sw-1', 'Birch Hall', 'Acme', 'Switch 24', 'Access', 'active', None, None],
+            ['sw-2', 'Oak Tower', 'Acme', 'Switch 24', 'Access', 'active', None, None])
+
+    def ask(self, import_):
+        with self.captureOnCommitCallbacks():  # nothing is sent to a worker
+            answer = self.client.post(self.page('import_check_again', import_)).json()
+        import_.refresh_from_db()
+        return answer
+
+    def test_changes_in_netbox(self):
+        import_, _page = self.check(*self.ROWS)
+        self.assertEqual([row.state for row in import_.rows.all()], ['new', 'problem'])
+        self.assertFalse(self.ask(import_)['is_done'])  # nothing has changed
+        # Added in another tab. Both rows are affected: one has its site now, and the other exists.
+        self.client.post(reverse('dcim:site_add'), {'name': 'Oak Tower', 'slug': 'oak-tower', 'status': 'active'})
+        self.client.post(reverse('dcim:device_add'), {
+            'name': 'SW-1', 'site': self.site.pk, 'device_type': self.device_type.pk, 'role': self.role.pk,
+            'status': 'planned'})
+        self.assertTrue(self.ask(import_)['is_done'])
+        self.assertEqual([row.state for row in import_.rows.all()], ['change', 'new'])
+        self.assertFalse(self.ask(import_)['is_done'])
+
+    def test_owner_added_in_netbox(self):
+        """NetBox keeps no change log for owners."""
+        head = ['Name', 'Site', 'Manufacturer', 'Model', 'Role', 'Status', 'Owner']
+        import_, _page = self.check([*self.ROWS[0][:6], 'Kim van Example'], headers=head)
+        self.assertFalse(self.ask(import_)['is_done'])
+        Owner.objects.create(name='Kim van Example')
+        self.assertTrue(self.ask(import_)['is_done'])
+        self.assertEqual(import_.rows.get().state, 'new')
+        self.assertFalse(self.ask(import_)['is_done'])
+
+    @mock.patch('netbox_import.jobs.get_number', lambda name: 0)
+    @mock.patch('netbox_import.views.fixes.get_number', lambda name: 0)
+    def test_correction_during_a_check(self):
+        with self.captureOnCommitCallbacks():
+            import_, _page = self.check(*self.ROWS)
+        ImportJob(import_.job).run(import_.pk, 'check', job_request(self.request()))
+        Import.objects.update(status='draft', job=None)
+        import_.refresh_from_db()
+        self.fix(import_, 'skip', import_.check_result['groups'][0]['key'])
+        self.assertTrue(self.ask(import_)['is_checking'])
+        first = import_.job
+        self.assertTrue(self.ask(import_)['is_checking'])
+        self.assertEqual(import_.job, first)  # not started twice
+        # Another change makes this check useless, before or while it runs.
+        self.fix(import_, 'undo', id=import_.fixes[0]['id'])
+        Runner(import_, self.request(), job=first).run()
+        import_.refresh_from_db()
+        self.assertFalse(import_.is_checked)
+        self.ask(import_)
+        ImportJob(import_.job).run(import_.pk, 'check_again', job_request(self.request()))
+        import_.refresh_from_db()
+        self.assertTrue(import_.is_checked)
+        self.assertEqual([row.state for row in import_.rows.all()], ['new', 'problem'])
+
+    def request(self):
+        request = RequestFactory().post('/')
+        request.user, request.id = self.admin, uuid.uuid4()
+        return request
