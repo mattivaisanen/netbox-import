@@ -15,7 +15,7 @@ from django.utils.translation import ngettext
 from dcim.models import DeviceType, Location, Site
 
 from . import values, words
-from .additions import can_add
+from .additions import can_add, is_addable
 from .library import get_library, same_maker
 from .places import Places
 
@@ -207,7 +207,8 @@ def describe(group, import_type, user):
                 sites=', '.join(details['address_of'][:values.MAX_SUGGESTIONS]))
         shown['can_add'] = info.kind == 'object' and can_add(user, info.model)
         if info.kind == 'object' and not shown['can_add']:
-            shown['text'] += ' ' + _('You do not have permission to add it.')
+            shown['text'] += ' ' + (_('You do not have permission to add it.') if is_addable(info.model)
+                                    else _('Add it in NetBox first, or select another one.'))
         if group['field'] == 'device_type':
             maker = details.get('record', {}).get('manufacturer')
             shown['text'] += ' ' + (_('Manufacturer: {name}.').format(name=maker) if maker

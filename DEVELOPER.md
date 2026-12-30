@@ -71,7 +71,8 @@ and ports, and a user whose permissions have conditions.
 
 A fix answers a group of problems. The list on the import is applied to the
 rows at every check (`fixes.py`), so each fix can be taken back alone. New
-objects are fixes too and are created with the import (`additions.py`).
+objects are fixes too and are created with the import (`additions.py`). Owners can be
+added this way (`import_types.addable_type`), although a file of owners is not imported here.
 
 Missing prefixes (`prefixes.py`) are `prefix` fixes. No field of a row names a prefix, so
 they are not problems but notes. `masks.py` counts them before they are saved. If one
@@ -116,6 +117,9 @@ turns that into a normal validation error for the forms of all plugins
 `undo.py` follows the change log entries of the import, newest first. It stops
 when an object differs from what the import left, or when deleting one would
 delete something the import did not add.
+
+NetBox keeps no change log for owners. `Import.request_ids` remembers the ones that an
+import added, with their data (`undo.unlogged`).
 
 ## The plugin's own models
 

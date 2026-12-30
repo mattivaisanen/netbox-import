@@ -8,6 +8,13 @@ New:
   Check Rows. The size comes from the mask in the file, and the site is suggested when
   all rows have the same one. The VLAN can be selected too, so that new management
   interfaces are named after it.
+- Owners that NetBox does not have can be added on Check Rows.
+
+Fixed:
+
+- An owner with a name of three or more words was reported as other text.
+- Check Rows no longer says that a permission is missing when a type cannot be added
+  there for another reason.
 
 ## 0.9.0 (2026-12-29)
 
