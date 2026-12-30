@@ -44,7 +44,7 @@ class RowFilter:
         self.total = 0
         self.found = []  # [(pk, number, state)]
         for pk, number, state, preview, problems, cells in import_.rows.values_list(
-                'pk', 'number', 'state', 'preview', 'problems', 'values'):
+                'pk', 'number', 'state', 'preview', 'problems', 'values').iterator(chunk_size=500):
             self.total += 1
             for name in import_type.fields:
                 self.values.setdefault(name, set()).add(_text(preview, name))
