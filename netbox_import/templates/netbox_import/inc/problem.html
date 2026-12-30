@@ -43,7 +43,7 @@
         {% if group.is_remark %}
           {% if group.has_comments %}<button type="submit" name="action" value="remark:comments" class="btn btn-outline-primary">{% trans "Move To Comments" %}</button>{% endif %}
           <button type="submit" name="action" value="remark:blank" class="btn btn-outline-primary">{% trans "Remove Text" %}</button>
-          {% if group.can_keep %}<button type="submit" name="action" value="remark:keep" class="btn btn-outline-primary">{% trans "Keep Text" %}</button>{% endif %}
+          {% if group.can_keep %}<button type="submit" name="action" value="remark:keep" class="btn btn-outline-primary">{% if group.is_name %}{% trans "Use Text As Name" %}{% else %}{% trans "Keep Text" %}{% endif %}</button>{% endif %}
         {% endif %}
         {% if group.is_rack_location %}
           <button type="submit" name="action" value="racklocation" class="btn btn-outline-primary">{% trans "Use Location Of Rack" %}</button>

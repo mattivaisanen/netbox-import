@@ -11,7 +11,7 @@ from .. import additions, bulk, fixes, inputs
 from ..choices import RowStateChoices
 from ..import_types import SCOPES, get_type
 from ..settings import get_number
-from .fixes import FixView, RowValues, listed, show_values
+from .fixes import FixView, RowValues, can_enter_new, listed, show_values
 from .rows import open_problems, read_filter
 from .shared import StepMixin, check, steps, subtitle, whole_number
 
@@ -115,7 +115,9 @@ class EditRowsView(StepMixin, View):
             extra += additions.planned_options(import_, info, {'scope': list(scope.values())})
         # A name is enough to find an object, except for device types: two manufacturers can have the same model.
         item = inputs.build(info, f'field-{info.name}', '', request.user, scope=scope, help_text=help_text,
-                            by_pk=info.name == 'device_type', extra=extra)
+                            by_pk=info.name == 'device_type', extra=extra,
+                            can_add=can_enter_new(request.user, info),
+                            new_name=request.POST.get(f'field-{info.name}-new', ''))
         value = request.POST.get(item['name'], '')
         if item['options'] is None:
             item.update(value=value, placeholder=extra[0][1], can_blank=can_blank,
@@ -139,6 +141,10 @@ class EditRowsView(StepMixin, View):
     @staticmethod
     def read(request, import_, info, text):
         """({field: text}, label) of what was entered in a field, or (None, '') when it does not exist."""
+        if text == inputs.NEW:
+            # Reported as missing by the next check, with the form to add it.
+            text = request.POST.get(f'field-{info.name}-new', '').strip()
+            return ({info.name: text}, text) if text and can_enter_new(request.user, info) else (None, '')
         if info.model is None or info.kind == 'objects':
             label = dict(info.choices).get(text, text)
             if info.kind == 'boolean':
@@ -146,7 +152,7 @@ class EditRowsView(StepMixin, View):
             return {info.name: text}, label
         for fix in import_.fixes:
             if fix['kind'] == 'add' and text == f'new:{fix["id"]}' and fix['type'] == info.model._meta.label_lower:
-                return dict(fix['to']), fix['to'][info.name]
+                return additions.target(fix, info), additions.name_of(fix)
         return FixView._selected(request, import_, {'scope': []}, info, text, by_pk=info.name == 'device_type')
 
     def entered(self, request, import_, import_type):
@@ -172,8 +178,9 @@ class EditRowsView(StepMixin, View):
             elif text:
                 to, label = self.read(request, import_, info, text)
                 if to is None:
-                    messages.error(request, _('"{value}" does not exist in NetBox. The rows were not changed.').format(
-                        value=text))
+                    messages.error(request, _('Enter a name for {field}. The rows were not changed.').format(
+                        field=info.label) if text == inputs.NEW else
+                        _('"{value}" does not exist in NetBox. The rows were not changed.').format(value=text))
                     return redirect('plugins:netbox_import:import_check', pk=import_.pk)
                 made.append(fixes.make('edit', to=to, text=_('{field} is set to {value}').format(
                     field=info.label, value=label[:100])))

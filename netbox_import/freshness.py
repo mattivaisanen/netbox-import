@@ -17,6 +17,7 @@ from users.models import Owner
 from virtualization.models import VMInterface
 
 from .import_types import get_type
+from .values import PLACES
 
 #: Read or written without being a field of the row.
 ALWAYS = (CustomField, CustomFieldChoiceSet)
@@ -43,7 +44,15 @@ def is_outdated(import_):
         models.update(FOR_ADDRESSES, FOR_MANAGEMENT)
     elif any(info.kind == 'address' for info in import_type.fields.values()):
         models.update(FOR_ADDRESSES)
-    return _is_owner_solved(import_) or _changes(import_.check_result.get('time', 0), models).exists()
+    return _is_remark_solved(import_, import_type) or _is_owner_solved(import_) or \
+        _changes(import_.check_result.get('time', 0), models).exists()
+
+
+def _is_remark_solved(import_, import_type):
+    """True if a version before 0.12.0 took a long name for a remark, such as the name of a site."""
+    return any(group['kind'] == 'remark' and group['field'] not in PLACES
+               and import_type.fields[group['field']].kind == 'object'
+               for group in import_.check_result.get('groups', []) if group['field'] in import_type.fields)
 
 
 def _is_owner_solved(import_):
@@ -51,8 +60,6 @@ def _is_owner_solved(import_):
     names = set()
     for group in import_.check_result.get('groups', []):
         if group['field'] == 'owner':
-            if group['kind'] == 'remark':
-                return True  # found by a version before 0.10.0
             if group['kind'] == 'missing':
                 names.add(group['details'].get('current') or group['value'])
     # Only owners that the check can see, or else it would start again and again.

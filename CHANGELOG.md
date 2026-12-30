@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.12.0 (2026-12-30)
+
+New:
+
+- Every object that a device refers to can be added on Check Rows with the permission for it.
+  Tags, parent devices, device bays, clusters without an existing cluster type and config
+  templates could not be added before.
+- The form for a new object has all its fields, such as the group, description and users of
+  an owner. Fields that are seldom needed are under "Additional fields".
+- An object that a new object refers to can be added in the same form by its name, for
+  example a new group for a new owner.
+- **Add With Details** gives many missing objects the same values, for example one group for
+  all new owners.
+- The name of a new object can be entered in Edit Row, Edit Rows and "Add Values to Every
+  Row". It can then be added on Check Rows.
+
+Fixed:
+
+- Names of three or more words were reported as other text for tenants, sites, roles,
+  platforms and other objects, and could not be added. For locations and racks, such a text
+  can now be used as the name.
+
 ## 0.11.0 (2026-12-30)
 
 New:
