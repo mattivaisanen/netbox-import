@@ -268,10 +268,28 @@ blank to keep the date in NetBox.
 ### IP addresses without a mask
 
 The plugin uses the mask of the smallest prefix that contains the address. If no
-prefix contains it, `/32` is used, or `/128` for IPv6. The page lists the networks
-without a prefix, and you can set another mask for all of these addresses.
+prefix contains it, `/32` is used, or `/128` for IPv6, unless you add the prefix or set
+another mask for all of these addresses.
 
 If the cell contains `DHCP`, no address is assigned.
+
+### Missing prefixes
+
+When IP addresses are in no prefix, **Notes** on Check Rows lists their networks. This
+includes addresses that have a mask in the file. A prefix that is only a container does
+not count.
+
+- **Add Selected Prefixes** adds the prefixes as they are listed.
+- **Edit** opens a form where you can change the prefix and the site, and select a VLAN.
+  With one network in the list, the button is called **Add Prefix**.
+
+The mask in the file gives the size of a prefix. Without a mask, `/24` is suggested, or
+`/64` for IPv6, so check the size before you add it. The site is suggested only when all
+rows of the network have the same one.
+
+New prefixes are saved with the import and have the status Active. The addresses in them
+use their mask, and new management interfaces are named after their VLAN. Undoing the
+import deletes them. If a prefix cannot be saved, its rows are not imported.
 
 ### Management interfaces
 

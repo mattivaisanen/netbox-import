@@ -8,7 +8,7 @@ again, with that person's permissions.
 from .columns import ColumnsView, ConstantView
 from .edit_rows import EditRowsView
 from .file import FileView, NewImportView, SheetView, TemplateView
-from .fixes import FixView, PanelView, RowView
+from .fixes import FixView, PanelView, PrefixView, RowView
 from .imports import ImportBulkDeleteView, ImportDeleteView, ImportListView, ImportView
 from .rows import CheckView, ProblemRowsView
 from .run import ProgressView, RunView, UndoView
@@ -16,7 +16,7 @@ from .saved import SavedMatchBulkDeleteView, SavedMatchDeleteView, SavedMatchEdi
 
 __all__ = (
     'CheckView', 'ColumnsView', 'ConstantView', 'EditRowsView', 'FileView', 'FixView', 'ImportBulkDeleteView',
-    'ImportDeleteView', 'ImportListView', 'ImportView', 'NewImportView', 'PanelView', 'ProblemRowsView',
-    'ProgressView', 'RowView', 'RunView', 'SavedMatchBulkDeleteView', 'SavedMatchDeleteView', 'SavedMatchEditView',
-    'SavedMatchListView', 'SheetView', 'TemplateView', 'UndoView',
+    'ImportDeleteView', 'ImportListView', 'ImportView', 'NewImportView', 'PanelView', 'PrefixView',
+    'ProblemRowsView', 'ProgressView', 'RowView', 'RunView', 'SavedMatchBulkDeleteView', 'SavedMatchDeleteView',
+    'SavedMatchEditView', 'SavedMatchListView', 'SheetView', 'TemplateView', 'UndoView',
 )

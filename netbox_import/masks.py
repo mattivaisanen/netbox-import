@@ -1,4 +1,7 @@
-"""What the prefixes in NetBox say about an IP address: its mask, if the file has none, and its VLAN."""
+"""
+What prefixes say about an IP address: its mask, if the file has none, and its
+VLAN. Prefixes that are added in this import count like those in NetBox.
+"""
 import netaddr
 from django.db.models import OuterRef, Subquery
 
@@ -22,11 +25,13 @@ class Masks:
     smallest prefix that contains the address. Without one, it is /32 or /128.
     """
 
-    def __init__(self, user, use_prefixes=True, fixed=None):
+    def __init__(self, user, use_prefixes=True, fixed=None, planned=()):
         self.user = user
         self.use_prefixes = use_prefixes
         #: {4: length, 6: length} selected by the user for addresses outside all prefixes.
         self.fixed = fixed or {}
+        #: Fixes with the prefixes that are saved together with the import.
+        self.planned = planned
         self._vrfs = {}
         self._prefixes = {}
 
@@ -55,15 +60,23 @@ class Masks:
         if key not in self._prefixes:
             # {(IP version, length): {first address: (prefix, VLAN number)}}
             self._prefixes[key] = found = {}
+
+            def add(prefix, vid):
+                same_length = found.setdefault((prefix.version, prefix.prefixlen), {})
+                # NetBox can allow the same prefix twice. The one with a VLAN says more.
+                if same_length.get(prefix.first, (None, None))[1] is None:
+                    same_length[prefix.first] = prefix, vid
+
             # A VLAN that the user may not see is not used.
             vlans = VLAN.objects.restrict(self.user, 'view').filter(pk=OuterRef('vlan'))
             for prefix, vid in Prefix.objects.restrict(self.user, 'view').filter(vrf=vrf).exclude(
                     status=PrefixStatusChoices.STATUS_CONTAINER).values_list(
                     'prefix', Subquery(vlans.values('vid')[:1])):
-                same_length = found.setdefault((prefix.version, prefix.prefixlen), {})
-                # NetBox can allow the same prefix twice. The one with a VLAN says more.
-                if same_length.get(prefix.first, (None, None))[1] is None:
-                    same_length[prefix.first] = prefix, vid
+                add(prefix, vid)
+            for fix in self.planned:
+                if self.vrf(fix['vrf']) == vrf and (vrf or not fix['vrf']):
+                    add(netaddr.IPNetwork(fix['prefix']), VLAN.objects.restrict(self.user, 'view').filter(
+                        pk=fix['vlan']).values_list('vid', flat=True).first() if fix['vlan'] else None)
         bits = 32 if address.version == 4 else 128
         lengths = [length for version, length in self._prefixes[key] if version == address.version]
         for length in sorted(lengths, reverse=True):

@@ -1,0 +1,40 @@
+{% load i18n %}
+{% comment %}The networks of addresses without a prefix. The form to add one opens below the list.{% endcomment %}
+<div data-nbi-key="networks" class="list-group-item">
+  <form method="post" action="{% url 'plugins:netbox_import:import_fix' pk=import.pk %}" id="nbi-networks" data-nbi-once>{% csrf_token %}</form>
+  <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+    <div class="nbi-grow">
+      <i class="mdi mdi-information-outline text-secondary me-1" aria-hidden="true"></i><strong>{% blocktrans count counter=address_count %}{{ counter }} address has no matching prefix in NetBox{% plural %}{{ counter }} addresses have no matching prefix in NetBox{% endblocktrans %}</strong>
+      <div class="text-secondary">{% trans "Add the prefixes with this import, or import the addresses without them." %}{% if networks|length > 1 %} {% trans "Select Edit to change the size or the site, or to set the VLAN." %}{% endif %}</div>
+    </div>
+    {% if networks|length > 1 %}<button type="submit" form="nbi-networks" name="action" value="prefixes" class="btn btn-outline-primary">{% trans "Add Selected Prefixes" %}</button>{% endif %}
+  </div>
+  <div class="nbi-list table-responsive mt-2">
+    <table class="table table-sm nbi-table mb-0">
+      <thead><tr>
+        {% if networks|length > 1 %}<th scope="col" class="w-1"><span class="visually-hidden">{% trans "Use" %}</span></th>{% endif %}
+        <th scope="col">{% trans "Prefix" %}</th><th scope="col">{% trans "Site" %}</th><th scope="col">{% trans "Addresses" %}</th>
+        <th scope="col"><span class="visually-hidden">{% trans "Actions" %}</span></th>
+      </tr></thead>
+      <tbody>
+        {% for item in networks %}
+          <tr data-nbi-key="{{ item.key }}">
+            {% if networks|length > 1 %}<td><input type="checkbox" class="form-check-input" form="nbi-networks" name="use" value="{{ item.key }}" id="network-{{ item.key }}" checked></td>{% endif %}
+            <td><label{% if networks|length > 1 %} for="network-{{ item.key }}"{% endif %}>{{ item.prefix }}</label>{% if item.vrf %}<div class="small text-secondary">{% blocktrans with name=item.vrf %}VRF: {{ name }}{% endblocktrans %}</div>{% endif %}</td>
+            <td class="nbi-cell">{{ item.site|default:"—" }}</td>
+            <td>{{ item.count }}</td>
+            <td class="text-end"><a class="btn btn-sm btn-ghost-primary" aria-label="{% if networks|length > 1 %}{% blocktrans with name=item.prefix %}Edit prefix {{ name }}{% endblocktrans %}{% else %}{% blocktrans with name=item.prefix %}Add prefix {{ name }}{% endblocktrans %}{% endif %}" href="{% url 'plugins:netbox_import:import_prefix' pk=import.pk %}?key={{ item.key }}" hx-get="{% url 'plugins:netbox_import:import_prefix' pk=import.pk %}?key={{ item.key }}" hx-target="#panel-networks">{% if networks|length > 1 %}{% trans "Edit" %}{% else %}{% trans "Add Prefix" %}{% endif %}</a></td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div id="panel-networks" data-nbi-panel></div>
+  {% if mask_count %}
+    <form method="post" action="{% url 'plugins:netbox_import:import_fix' pk=import.pk %}" class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-3" data-nbi-once>
+      {% csrf_token %}
+      <div class="nbi-grow text-secondary">{% blocktrans count counter=mask_count %}{{ counter }} address without a mask is imported with /32 (/128 for IPv6), unless you add its prefix or select another mask.{% plural %}{{ counter }} addresses without a mask are imported with /32 (/128 for IPv6), unless you add their prefixes or select another mask.{% endblocktrans %}</div>
+      {% include 'netbox_import/inc/mask.html' %}
+    </form>
+  {% endif %}
+</div>
