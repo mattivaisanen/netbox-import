@@ -118,6 +118,7 @@ types with a similar but not identical name, because they are usually other mode
 | An object does not exist in NetBox | Use a similar object, add it, select another, or leave the field blank |
 | A site or location is a street address | Use the site that has this physical address in NetBox |
 | Many locations or racks do not exist | Add all of them, or leave the field blank |
+| An owner does not exist in NetBox | Add it with its name. Its users and groups can be selected in NetBox later |
 | A column contains other text, such as a remark in the IP address column | Move the text to Comments, or remove it |
 | A rack is in another location than the device | Use the location of the rack, or leave the rack blank |
 | A value is not valid | Use the suggested value or select another |

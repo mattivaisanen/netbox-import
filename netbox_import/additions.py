@@ -17,7 +17,7 @@ from utilities.exceptions import AbortRequest
 from utilities.forms.utils import restrict_form_fields
 
 from .access import error_text, may, require
-from .import_types import get_type
+from .import_types import addable_type
 from .known import current
 from .library import get_library
 from .rowdata import add_slug
@@ -28,14 +28,19 @@ EXTRA_FIELDS = {'dcim.devicetype': ('u_height',), 'dcim.rack': ('location', 'u_h
 QUIET_FIELDS = ('slug',)
 
 
+def is_addable(model):
+    """Whether objects of this type can be added here by a user with the permission."""
+    return addable_type(model._meta.label_lower) is not None
+
+
 def can_add(user, model):
     """Whether this user can add objects of this type here."""
-    return get_type(model._meta.label_lower) is not None and may(user, model(), 'add')
+    return is_addable(model) and may(user, model(), 'add')
 
 
 def form_fields(model):
     """[Field] that the Add form asks for."""
-    import_type = get_type(model._meta.label_lower)
+    import_type = addable_type(model._meta.label_lower)
     extra = EXTRA_FIELDS.get(import_type.label, ())
     return [info for name, info in import_type.fields.items()
             if name not in QUIET_FIELDS and (info.required or name in extra)]
@@ -89,7 +94,7 @@ def _leave_out_unknown_bay_types(record):
 
 def _create_one(fix, request):
     """Save one object. Raises ValidationError with everything that is wrong."""
-    import_type = get_type(fix['type'])
+    import_type = addable_type(fix['type'])
     record = dict(fix['data'])
     if fix.get('yaml'):
         # The definition says everything about the device type, also its components.
@@ -132,12 +137,13 @@ def _create_one(fix, request):
     return obj
 
 
-def create(all_fixes, request, built=None, sites=()):
+def create(all_fixes, request, built=None, sites=(), added=None):
     """
     Save the additions among these fixes, in the order they were made. With
     `built` (the rows of an import), only those that a row uses, and those among
     `sites`, the names of the sites of new prefixes. A failure is left to the
-    rows: they still miss the object and say so.
+    rows: they still miss the object and say so. The new objects are appended to
+    the list `added`.
     """
     from django.db import transaction
 
@@ -148,7 +154,9 @@ def create(all_fixes, request, built=None, sites=()):
     for fix in wanted:
         try:
             with transaction.atomic():
-                _create_one(fix, request)
+                obj = _create_one(fix, request)
+            if added is not None:
+                added.append(obj)
         except (ValidationError, AbortRequest, PermissionDenied) as exc:
             failed[fix['id']] = error_text(exc)
     return failed

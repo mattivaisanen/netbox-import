@@ -13,6 +13,7 @@ from core.models import ObjectChange
 from dcim.models import Interface, MACAddress
 from extras.models import CustomField, CustomFieldChoiceSet
 from ipam.models import IPAddress, Prefix
+from users.models import Owner
 from virtualization.models import VMInterface
 
 from .import_types import get_type
@@ -42,7 +43,21 @@ def is_outdated(import_):
         models.update(FOR_ADDRESSES, FOR_MANAGEMENT)
     elif any(info.kind == 'address' for info in import_type.fields.values()):
         models.update(FOR_ADDRESSES)
-    return _changes(import_.check_result.get('time', 0), models).exists()
+    return _is_owner_solved(import_) or _changes(import_.check_result.get('time', 0), models).exists()
+
+
+def _is_owner_solved(import_):
+    """True if a check would no longer find a problem with an owner. NetBox keeps no change log for owners."""
+    names = set()
+    for group in import_.check_result.get('groups', []):
+        if group['field'] == 'owner':
+            if group['kind'] == 'remark':
+                return True  # found by a version before 0.10.0
+            if group['kind'] == 'missing':
+                names.add(group['details'].get('current') or group['value'])
+    # Only owners that the check can see, or else it would start again and again.
+    return bool(names) and import_.checked_by is not None and \
+        Owner.objects.restrict(import_.checked_by, 'view').filter(name__in=names).exists()
 
 
 def is_related_changed(import_type, since):

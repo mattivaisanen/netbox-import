@@ -197,6 +197,10 @@ _MAC = re.compile(
     r'|[0-9A-F]{6}-[0-9A-F]{6}|[0-9A-F]{12})(?![0-9A-Z])', re.IGNORECASE)
 
 
+#: Fields with names that often have three or more words: models, and people or teams.
+LONG_NAMES = ('device_type', 'owner')
+
+
 def split_remark(info, text):
     """
     (value, remark) for a cell with a remark in the wrong column, such as "ask
@@ -217,7 +221,7 @@ def split_remark(info, text):
     elif info.kind in ('integer', 'decimal') or info.name in ('serial', 'asset_tag'):
         value, rest = '', text
         is_remark = not re.search(r'\d', text)
-    elif info.kind in ('choice', 'object'):
+    elif info.kind in ('choice', 'object') and info.name not in LONG_NAMES:
         value, rest = '', text
         is_remark = len(text.split()) >= 3 and not re.search(r'\d', text)
     else:
