@@ -141,7 +141,7 @@ class Runner:
             # The objects can be in another database than the import itself. A check rolls back both.
             with transaction.atomic(), transaction.atomic(using=self.using):
                 # A second click or another user waits here and then finds nothing left to do.
-                Import.objects.select_for_update().get(pk=self.import_.pk)
+                Import.objects.select_for_update().only('pk').get(pk=self.import_.pk)
                 with approvals.batch(self.batch_id), self.known.active():
                     self._rows(rows)
                 if not self.save:

@@ -24,7 +24,9 @@ class StepMixin(ConditionalLoginRequiredMixin):
     needs_idle = True
 
     def get_import(self, request, pk):
-        import_ = get_object_or_404(Import.objects.select_related('object_type', 'job', 'user'), pk=pk)
+        # The whole file is read from the database only by the pages that use it.
+        import_ = get_object_or_404(
+            Import.objects.select_related('object_type', 'job', 'user').defer('sheets'), pk=pk)
         if not is_owner(request.user, import_) and \
                 not Import.objects.restrict(request.user, 'change').filter(pk=pk).exists():
             raise Http404

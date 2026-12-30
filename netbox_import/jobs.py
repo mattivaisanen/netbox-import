@@ -115,7 +115,7 @@ class ImportJob(JobRunner):
         name = 'Import'
 
     def run(self, import_id, action, request, *args, **kwargs):
-        import_ = Import.objects.get(pk=import_id)
+        import_ = Import.objects.defer('sheets').get(pk=import_id)
         set_progress(import_, 0, 0)
         try:
             with apply_request_processors(request):
