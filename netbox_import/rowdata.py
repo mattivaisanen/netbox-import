@@ -7,6 +7,7 @@ clean-up of cells, then values for blank fields, then fixes. Reading numbers, da
 import dataclasses
 from dataclasses import dataclass
 
+from django.core.exceptions import ValidationError
 from django.utils.text import slugify
 from django.utils.translation import gettext as _
 
@@ -400,3 +401,24 @@ def add_slug(record, fields):
         text = record.get('name') or record.get('model')
         if text and (slug := slugify(text)):
             record['slug'] = slug
+
+
+def steady_clean(form):
+    """
+    Keep two mistakes in the import forms of others from ending the validation:
+    - Some plugins raise ValueError when a combination of values is wrong. That
+      would hide what is wrong with single fields.
+    - The form for config templates in NetBox 4.7.0 and 4.7.1 returns the template
+      code instead of all values.
+    """
+    clean = form.clean
+
+    def steady():
+        try:
+            cleaned = clean()
+        except ValueError as exc:
+            raise ValidationError(str(exc)) from exc
+        # With None, Django keeps the values that the form already has.
+        return cleaned if isinstance(cleaned, dict) else None
+
+    form.clean = steady

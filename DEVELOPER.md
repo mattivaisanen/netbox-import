@@ -145,7 +145,7 @@ So every row that has a new date is shown as a change, not only the first one.
 
 Its import form raises `ValueError` for a wrong combination of fields. The runner
 turns that into a normal validation error for the forms of all plugins
-(`_report_value_errors`).
+(`steady_clean`).
 
 ## Undo
 
