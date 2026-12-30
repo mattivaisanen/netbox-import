@@ -73,6 +73,6 @@ def follow(import_):
         later = waiting.filter(preview__mgmt_ip__note=LATER).values_list('pk', flat=True)
         waiting.exclude(pk__in=list(later)).update(state=RowStateChoices.IMPORTED)
     if waiting.update(state=RowStateChoices.UNCHECKED, checked=''):
-        import_.is_checked = False
+        import_.save_change()
     import_.status = status_of(import_)
-    import_.save(update_fields=['status', 'is_checked'])
+    import_.save(update_fields=['status'])

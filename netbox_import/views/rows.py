@@ -1,4 +1,6 @@
 """Step 3: the rows and their problems."""
+from datetime import UTC, datetime
+
 from django.core.paginator import Paginator
 from django.db.models import Count
 from django.http import Http404
@@ -106,6 +108,8 @@ class CheckView(StepMixin, View):
             'missing': [bulk.describe_missing(name, items, import_type) for name, items in missing.items()],
             'fixes': bulk.bundles(import_.fixes),
             'notes': describe_notes(import_, import_type),
+            'is_waiting': not import_.error and (not import_.is_checked or import_.is_checking_again),
+            'checked': datetime.fromtimestamp(result['time'], UTC) if 'time' in result else None,
             'networks': networks, 'address_count': sum(item['count'] for item in networks),
             'no_prefix': ', '.join(result.get('no_prefix', {})),
             'mask_count': result.get('notes', {}).get(SINGLE_HOST, 0), 'mask_lengths': range(8, 33),

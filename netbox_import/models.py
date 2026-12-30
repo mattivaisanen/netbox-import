@@ -11,6 +11,7 @@ from django.db import models
 from django.urls import reverse
 from django.utils.translation import gettext_lazy as _
 
+from core.choices import JobStatusChoices
 from utilities.querysets import RestrictedQuerySet
 
 from .choices import ImportStatusChoices, RowStateChoices
@@ -77,6 +78,19 @@ class Import(models.Model):
     @property
     def is_busy(self):
         return self.status in ImportStatusChoices.BUSY
+
+    @property
+    def is_checking_again(self):
+        """True while a job checks the rows again. The user can keep working, unlike during the first check."""
+        return not self.is_busy and self.job is not None and self.job.status in JobStatusChoices.ENQUEUED_STATE_CHOICES
+
+    def save_change(self, *fields):
+        """
+        Save these fields after the user has changed something that a check must
+        see. A check that is running has not seen it. Without its job here, it stops.
+        """
+        self.is_checked, self.job, self.error = False, None, ''
+        self.save(update_fields=[*fields, 'is_checked', 'job', 'error'])
 
     @property
     def has_written(self):

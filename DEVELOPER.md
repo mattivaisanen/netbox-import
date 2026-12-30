@@ -33,7 +33,22 @@ Events are dropped, so a check sends no webhooks and leaves no change log.
 
 Saving is slow, so a later check goes through the rows that had a problem or
 whose values have changed (`Runner._not_checked_yet`). Rows in the same rack are
-checked together. After 30 minutes, everything is checked again.
+checked together. Everything is checked again when an object that the rows refer to was
+changed or deleted, or when the last check of all rows is older than 30 minutes.
+
+### Checks that start by themselves
+
+`import.js` asks `CheckAgainView` for a check when Check Rows is opened, shortly after a
+change, and when the window gets the focus back. `jobs.check_again` decides if one is
+needed: after a change to the import, or when `freshness.py` finds a newer entry in the
+change log about a type that the import uses. After a failed check, nothing starts until
+the user selects **Try Again** or changes something.
+
+A large file is checked by a job while the user keeps working. `Import.job` says which
+check is wanted. `Import.save_change()` removes it, and then a running check stops within
+about a second without storing anything. So an import never has more than one check at
+work, and an old check never replaces newer values. Use `save_change()` for everything
+that a check must see.
 
 An import saves the rows once more and does not trust the check. A row that
 fails after all stays in the import with its problem.

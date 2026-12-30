@@ -1,6 +1,6 @@
 {% load i18n %}
 {% comment %}The form to add a prefix for addresses that have none.{% endcomment %}
-<form method="post" action="{% url 'plugins:netbox_import:import_fix' pk=import.pk %}" class="border rounded p-3 mt-3 nbi-steady" data-nbi-once>
+<form method="post" action="{% url 'plugins:netbox_import:import_fix' pk=import.pk %}" class="border rounded p-3 mt-3 nbi-steady" data-nbi-once data-nbi-stay="problems">
   {% csrf_token %}
   <input type="hidden" name="key" value="{{ network.key }}">
   {% if errors %}<div class="alert alert-danger" role="alert">{% for error in errors %}<div>{{ error }}</div>{% endfor %}</div>{% endif %}

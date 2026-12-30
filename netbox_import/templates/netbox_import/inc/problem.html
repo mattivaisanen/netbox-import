@@ -1,7 +1,7 @@
 {% load i18n %}
 {% comment %}One group of problems with its answers. The form of Add and Select Another opens below it.{% endcomment %}
 <div data-nbi-key="{{ group.key }}" class="list-group-item">
-  <form method="post" action="{% url 'plugins:netbox_import:import_fix' pk=import.pk %}" data-nbi-once>
+  <form method="post" action="{% url 'plugins:netbox_import:import_fix' pk=import.pk %}" data-nbi-once data-nbi-stay="problems">
     {% csrf_token %}
     <input type="hidden" name="key" value="{{ group.key }}">
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">

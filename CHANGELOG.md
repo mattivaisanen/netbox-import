@@ -8,6 +8,14 @@ New:
   Check Rows. The size comes from the mask in the file, and the site is suggested when
   all rows have the same one. The VLAN can be selected too, so that new management
   interfaces are named after it.
+- Check Rows notices changes in NetBox. When you add a missing site in another tab and
+  return, the rows are checked again.
+
+Changed:
+
+- Rows are checked again automatically after every correction, also in large files. The
+  **Check Again** button is no longer needed. You can continue to work during the check.
+- Corrections update the Check Rows page in place instead of loading it again.
 
 ## 0.9.0 (2026-12-29)
 
