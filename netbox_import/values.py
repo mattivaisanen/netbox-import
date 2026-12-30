@@ -197,8 +197,9 @@ _MAC = re.compile(
     r'|[0-9A-F]{6}-[0-9A-F]{6}|[0-9A-F]{12})(?![0-9A-Z])', re.IGNORECASE)
 
 
-#: Fields with names that often have three or more words: models, and people or teams.
-LONG_NAMES = ('device_type', 'owner')
+#: Fields that people write remarks in, such as "behind the reception desk". In other fields with an object, three
+#: words are more often its name: a team, a site or an operating system.
+PLACES = ('location', 'rack')
 
 
 def split_remark(info, text):
@@ -221,7 +222,7 @@ def split_remark(info, text):
     elif info.kind in ('integer', 'decimal') or info.name in ('serial', 'asset_tag'):
         value, rest = '', text
         is_remark = not re.search(r'\d', text)
-    elif info.kind in ('choice', 'object') and info.name not in LONG_NAMES:
+    elif info.kind == 'choice' or info.kind == 'object' and info.name in PLACES:
         value, rest = '', text
         is_remark = len(text.split()) >= 3 and not re.search(r'\d', text)
     else:

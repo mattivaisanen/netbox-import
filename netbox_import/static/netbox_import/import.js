@@ -145,6 +145,14 @@
     }
   });
 
+  // "Add new" in a list of objects opens a field for the name.
+  document.addEventListener('change', event => {
+    const name = document.getElementById(event.target.dataset?.nbiNew);
+    if (!name) return;
+    name.hidden = event.target.value !== '+new';
+    if (!name.hidden) name.focus();
+  });
+
   // The arrow of a row opens all its columns below it.
   const unfold = (button, isOpen) => {
     button.setAttribute('aria-expanded', isOpen);

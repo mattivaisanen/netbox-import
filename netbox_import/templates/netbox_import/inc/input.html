@@ -1,9 +1,11 @@
 {% comment %}One form field, as inputs.build() describes it. With `bare`, only the input itself.{% endcomment %}
 {% if not bare %}<label class="form-label{% if input.required %} required{% endif %}" for="{{ input.id }}">{{ input.label }}</label>{% endif %}
 {% if input.options is not None %}
-  <select id="{{ input.id }}" name="{{ input.name }}" class="form-select{% if input.is_bad %} is-invalid{% endif %}"{% if bare %} aria-label="{{ input.label }}"{% endif %}>
-    {% for value, label in input.options %}<option value="{{ value }}"{% if value == input.value %} selected{% endif %}>{{ label }}</option>{% endfor %}
+  <select id="{{ input.id }}" name="{{ input.name }}" class="form-select{% if input.is_bad %} is-invalid{% endif %}{% if input.is_color %} color-select{% endif %}"{% if input.is_multiple %} multiple{% endif %}{% if input.new_label %} data-nbi-new="{{ input.id }}-new"{% endif %}{% if bare %} aria-label="{{ input.label }}"{% endif %}>
+    {% for value, label in input.options %}<option value="{{ value }}"{% if input.is_multiple %}{% if value in input.selected %} selected{% endif %}{% elif value == input.value %} selected{% endif %}>{{ label }}</option>{% endfor %}
   </select>
+  {# Opens when "Add new" is selected in the list. #}
+  {% if input.new_label %}<input id="{{ input.id }}-new" name="{{ input.name }}-new" type="text" class="form-control mt-2" value="{{ input.new_name }}" placeholder="{{ input.new_label }}" aria-label="{{ input.new_label }}"{% if input.value != '+new' %} hidden{% endif %}>{% endif %}
 {% elif input.is_long %}
   <textarea id="{{ input.id }}" name="{{ input.name }}" class="form-control{% if input.is_bad %} is-invalid{% endif %}" rows="3"{% if input.placeholder %} placeholder="{{ input.placeholder }}"{% endif %}>{{ input.value }}</textarea>
 {% else %}

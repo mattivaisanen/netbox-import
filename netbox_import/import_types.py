@@ -31,7 +31,7 @@ MAIN_TYPES = (
 #: Accounts and passwords do not belong in a spreadsheet.
 EXCLUDED_APPS = ('users', 'account', 'netbox_import')
 #: Types of those apps that a row can refer to. They can be added with the row, see addable_type().
-OWNER = 'users.owner'
+OWNERS = ('users.owner', 'users.ownergroup')
 #: Form fields that are not data.
 EXCLUDED_FIELDS = ('_init_time', 'changelog_message', 'id')
 
@@ -290,7 +290,15 @@ def addable_type(label):
     The ImportType of an object that a row refers to and that can be added with
     it, or None. An owner is one, although a file of owners is not imported here.
     """
-    return _import_type(label) if label == OWNER else get_type(label)
+    return _import_type(label) if label in OWNERS else get_type(label)
+
+
+@lru_cache(maxsize=None)
+def related_labels(label):
+    """{field: 'app.model'} of an addable type, for the fields that refer to another object."""
+    import_type = addable_type(label)
+    return {name: info.model._meta.label_lower for name, info in import_type.fields.items()
+            if info.model is not None} if import_type else {}
 
 
 def _import_type(label, user=None):

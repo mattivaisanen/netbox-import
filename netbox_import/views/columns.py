@@ -12,6 +12,7 @@ from .. import cleanup, columns, fixes, inputs, lifecycle
 from ..import_types import get_type
 from ..models import SavedMatch
 from ..values import is_full_dns_name
+from .fixes import can_enter_new
 from .shared import StepMixin, check, steps, subtitle
 
 
@@ -144,8 +145,15 @@ def value_groups(import_type):
 
 def constant_lines(post):
     """[(field, value)] as they were sent, also when a field has two lines."""
-    values = {name: iter(post.getlist(f'constant-{name}')) for name in post.getlist('constant')}
-    return [(name, next(values[name], '').strip()[:1000]) for name in post.getlist('constant')]
+    names = post.getlist('constant')
+    values = {name: iter(post.getlist(f'constant-{name}')) for name in names}
+    new = {name: iter(post.getlist(f'constant-{name}-new')) for name in names}
+    lines = []
+    for name in names:
+        # Every line sends both, so that they stay together.
+        text, new_name = next(values[name], ''), next(new[name], '')
+        lines.append((name, (new_name if text == inputs.NEW else text).strip()[:1000]))
+    return lines
 
 
 def repeated(names):
@@ -204,7 +212,7 @@ def read_options(post, import_type, import_, matched):
     options['name_from'] = [name for name in post.getlist('name_from') if name in import_type.fields]
     for name in post.getlist('constant'):
         if name in import_type.fields and import_type.fields[name].is_value:
-            options['constants'][name] = post.get(f'constant-{name}', '').strip()[:1000]
+            options['constants'][name] = inputs.read(post, f'constant-{name}').strip()[:1000]
     options['columns'] = matched
     options['cleanup'] = cleanup.read_options(post, import_type, matched)
     options['comment_columns'] = [
@@ -221,7 +229,8 @@ def constant_input(import_type, name, value, user, check_values=False):
         **inputs.build(
             info, f'constant-{name}', value, user, extra=[('', _('Select a value'))],
             help_text=_('Applies only to rows with a rack position.') if name == 'face' else '',
-            error=_('Enter a value or remove this line.') if check_values and not value else ''),
+            error=_('Enter a value or remove this line.') if check_values and not value else '',
+            can_add=can_enter_new(user, info)),
         'field': name, 'plural': import_type.plural,
     }
 

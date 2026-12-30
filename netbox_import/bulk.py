@@ -40,7 +40,7 @@ def split(groups, import_type, user):
     missing = {}
     for group in groups:
         info = import_type.fields.get(group['field'])
-        if group['key'] not in taken and group['kind'] == 'missing' and info is not None and info.kind == 'object':
+        if group['key'] not in taken and group['kind'] == 'missing' and info is not None and info.model is not None:
             missing.setdefault(group['field'], []).append(group)
     missing = {
         field: found for field, found in missing.items() if len(found) >= MANY_MISSING.get(field, MANY_MISSING_OTHERS)
@@ -113,6 +113,8 @@ def describe_missing(field, groups, import_type):
     text += _('For example: {names}.').format(names=', '.join(names[:EXAMPLES]))
     return {
         'field': field, 'count': len(distinct(groups)), 'type': str(meta.verbose_name_plural),
+        # A device type is better searched in the library, one by one.
+        'has_details': field != 'device_type',
         'add_label': str(meta.verbose_name_plural).title(), 'text': text, 'can_blank': not info.required,
         'title': _('{count} {type} do not exist').format(count=len(distinct(groups)), type=meta.verbose_name_plural),
         'names': [(', '.join(filter(None, group['scope'])), group['details'].get('current') or group['value'],
